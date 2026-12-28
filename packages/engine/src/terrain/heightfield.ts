@@ -3,9 +3,10 @@
 // from the natural coast; water is kept as far out as the coast is drawn. Painted relief is
 // elevation intent, rising smoothly inward from the edge of what was painted; low intent
 // gives rolling ground, and peaks blend in by the square of the intent, so plains become
-// foothills and foothills become mountains without a step anywhere. Peaks grow from a range's
-// edge to its middle, as large as the range is wide, and stand at scattered, world-anchored
-// points: repainting changes how high they reach, never where they are.
+// foothills and foothills become mountains without a step anywhere. Low ground slopes down from
+// its edge with the plain, and runs on to the foot of whatever rises beside it. Peaks grow from a
+// range's edge to its middle, as large as the range is wide, and stand at scattered,
+// world-anchored points: repainting changes how high they reach, never where they are.
 //
 // Computed in tiles: a tile reads only the coast and relief within a padding that covers the
 // farthest any of them reaches, so it is recomputed only when those change. One that comes out
@@ -66,6 +67,10 @@ const ROOM_CELLS = 15;
  * however short that is of the usual ramp.
  */
 const RAMP_OF_ROOM = 0.35;
+/** The widest relief rises more gently. Its ramp takes up this share of the room. */
+const WIDE_RAMP_OF_ROOM = 0.6;
+/** Slow changes take up most of the room. They are still complete along the middle of a thin stroke. */
+const EASE_OF_ROOM = 0.85;
 /** The two axes of the fold's bend read the noise this far apart, so they are unrelated. */
 const FOLD_AXIS_OFFSET = 19.4;
 const HALF = 0.5;
@@ -1109,6 +1114,12 @@ interface WindowZone {
 	room: Float64Array;
 }
 
+/** An area of low ground in a tile's window. `depth` is how far a cell lies from its edge with the plain. */
+interface LowZone extends WindowZone {
+	/** How far each cell outside the area lies from it, in meters. */
+	away: Float64Array;
+}
+
 /** A block of a region's coarse cells: columns and rows from the first up to the last. */
 interface CoarseCells {
 	fromI: number;
@@ -1196,8 +1207,8 @@ function computeTile(
 		const eased = smoothstep((off / window.cell - EXACT_SHORE_CELLS) / SHORE_BLEND_CELLS);
 		return Math.sign(raster) * (exact + (off - exact) * eased);
 	};
-	const zoneOver = (cells: Uint8Array, joined = cells): WindowZone => {
-		const depth = depthInside(window, joined);
+	const zoneOver = (cells: Uint8Array): WindowZone => {
+		const depth = depthInside(window, cells);
 		return { cells, depth, room: roomAround(window, depth, ROOM_CELLS) };
 	};
 	const tables = masks.tables.map(({ painted }) => {
@@ -1207,18 +1218,22 @@ function computeTile(
 	/** The distance over which an edge shapes the ground inside it. */
 	const besideM = edgeDepthCells(generator) * window.cell;
 	/**
-	 * Removes the edge of relief at the foot of a plateau, so hills run right up to the cliff.
-	 * Relief that stands on top of a plateau keeps its edges.
+	 * How far inside an area each cell lies. An area has no edge at the foot of a plateau, so hills
+	 * and low ground run right up to the cliff. On top of a plateau it keeps its edges. `open` is the
+	 * area together with the ground beside it that does not count as an edge.
 	 */
-	const joinedToScarps = (cells: Uint8Array): Uint8Array => {
-		let joined = cells;
+	const depthToScarps = (cells: Uint8Array, open: Uint8Array): Float64Array => {
+		const depth = depthInside(window, open);
+		let joined = open;
 		for (const table of tables) {
 			if (!table) continue;
 			const atFoot = cells.map((cell, k) => (cell === 1 && table.cells[k] === 0 ? 1 : 0));
 			if (!atFoot.includes(1)) continue;
 			joined = joinedBeside(window, joined, atFoot, (k) => table.cells[k] === 1, besideM);
 		}
-		return joined;
+		if (joined === open) return depth;
+		const onTop = (k: number) => cells[k] === 1 && tables.some((table) => table?.cells[k] === 1);
+		return depthInside(window, joined).map((inside, k) => (onTop(k) ? (depth[k] ?? 0) : inside));
 	};
 	// Levels that cover the very same ground around the tile share everything worked out from
 	// it: a lower class with nothing of its own painted here, as a range with no hills beside it.
@@ -1228,32 +1243,47 @@ function computeTile(
 		if (!cells?.includes(1)) return undefined;
 		let held = covered.find((other) => sameCells(other.cells, cells));
 		if (!held) {
-			held = { cells, depth: depthInside(window, joinedToScarps(cells)) };
+			held = { cells, depth: depthToScarps(cells, cells) };
 			covered.push(held);
 		}
 		return held;
 	});
+	/** The lowest level here. It covers all the relief, so its depth gives the room for every level. */
+	const widest = around.find((zone) => zone !== undefined);
 	const lowlandWavelengthM = generator.lowlandWavelengthMm * metersPerMm;
 	const hillWavelengthM = generator.hillWavelengthMm * metersPerMm;
 	const lowlandSeed = hashString('terrain/lowland', frame.seed);
 	const hillSeed = hashString('terrain/hills', frame.seed);
 	const peakSeed = peakSeedOf(frame);
 	const relief = covered.length > 0 || free.length > 0;
-	// Low ground has no edge where it meets water: the water beside it counts as part of it,
-	// as far out as an edge can matter, so it runs level into the sea or a lake.
-	const sunkZones = new Map<PaintedZone, WindowZone | undefined>();
-	const sunkIn = (painted: PaintedZone | undefined): WindowZone | undefined => {
+	// Low ground only has an edge with the plain. It runs level into the sea or a lake, and up to the
+	// foot of the hills, mountains or plateau beside it.
+	const sunkZones = new Map<PaintedZone, LowZone | undefined>();
+	const sunkIn = (painted: PaintedZone | undefined): LowZone | undefined => {
 		if (!painted) return undefined;
 		// Two steps, or a step and the marshes, often cover the same area and share one zone.
 		if (sunkZones.has(painted)) return sunkZones.get(painted);
 		const cells = cropGrid(masks.grid, painted.mask, window);
-		let zone: WindowZone | undefined;
+		let zone: LowZone | undefined;
 		if (cells.includes(1)) {
 			const landOf = cropGrid(masks.grid, masks.land.mask, window);
-			zone = zoneOver(
-				cells,
-				joinedBeside(window, cells, cells, (k) => landOf[k] === 0, besideM),
+			const open = cells.map((cell, k) =>
+				cell === 1 || landOf[k] === 0 || widest?.cells[k] === 1 ? 1 : 0,
 			);
+			const depth = depthToScarps(cells, open);
+			zone = {
+				cells,
+				depth,
+				room: roomAround(
+					window,
+					depth.map((inside, k) => (cells[k] === 1 ? inside : 0)),
+					ROOM_CELLS,
+				),
+				away: depthInside(
+					window,
+					cells.map((cell) => 1 - cell),
+				),
+			};
 		}
 		sunkZones.set(painted, zone);
 		return zone;
@@ -1262,11 +1292,17 @@ function computeTile(
 	const marshland = sunkIn(masks.marsh);
 	const sizes = peakSizes(generator);
 	const edgeRampM = generator.edgeRampMm * metersPerMm;
+	const easeM = generator.easeMm * metersPerMm;
+	/** The length of a slow change in an area with this much room. */
+	const easeWithin = (roomM: number) => Math.min(easeM, roomM * EASE_OF_ROOM);
 	/** How far each level has let the ground in at the cell in hand, 0 to 1. */
 	const entered = new Float64Array(masks.levels.length);
+	/**
+	 * How far rolling ground has changed there to that level's or a higher one's, 0 to 1. The last
+	 * value stands for a level above the highest and is always 0.
+	 */
+	const settled = new Float64Array(masks.levels.length + 1);
 	// Room: how deep relief runs near a point, as far as it matters for telling thin from wide.
-	// The lowest level covers everything painted, so its depth is the room for all of them.
-	const widest = around.find((zone) => zone !== undefined);
 	const room = widest && roomAround(window, widest.depth, ROOM_CELLS);
 	const edgeSeed = hashString('terrain/edge', frame.seed);
 	// A level's peaks are built when the tile first needs them, once for all levels with the
@@ -1325,17 +1361,22 @@ function computeTile(
 		// The ground rises from each level's edge over a ramp no longer than the room allows.
 		// Away from any relief there is no room, and nothing to work out but the peaks that
 		// stand on their own.
-		const rampM = Math.min(edgeRampM, (room?.[k] ?? 0) * RAMP_OF_ROOM);
+		const roomM = room?.[k] ?? 0;
+		const widening = (WIDE_RAMP_OF_ROOM - RAMP_OF_ROOM) * (roomM / (ROOM_CELLS * window.cell));
+		const rampM = Math.min(edgeRampM, roomM * (RAMP_OF_ROOM + widening));
 		if (rampM <= 0 && free.length === 0) return 0;
 		let intent = 0;
 		if (rampM > 0) {
 			const fromM = generator.peakStartOfRamp * rampM;
+			const easedM = easeWithin(roomM);
 			masks.levels.forEach((level, index) => {
 				const zone = around[index];
 				const depth = zone?.depth[k] ?? 0;
-				let within = depth > fromM ? smoothstep((depth - fromM) / (rampM - fromM)) : 0;
-				if (climbed > 0 && zone?.cells[k] === 0) within *= 1 - climbed;
+				const stays = zone?.cells[k] === 0 ? 1 - climbed : 1;
+				const inM = Math.max(0, depth - fromM);
+				const within = smoothstep(inM / (rampM - fromM)) * stays;
 				entered[index] = within;
+				settled[index] = smoothstep(inM / (easedM - fromM)) * stays;
 				intent += level.share * within;
 			});
 		}
@@ -1352,44 +1393,86 @@ function computeTile(
 		const round = roundAt(generator, intent);
 		// Each level raises its own peaks, by the square of the intent it reaches.
 		let peaks = 0;
+		// A range never stands lower than the hills it rises out of. Its peaks are pointed, and near
+		// its edge they are lower than the domes of those hills.
+		let beneath = 0;
+		// Rolling ground belongs to the level of hills, and fades out where a higher level takes over.
+		// If it followed the intent, it would form a ring around every range, because the intent
+		// rises through the value of hills at the edge of a range.
+		let rolling = 0;
 		let before = 0;
 		let lastField: PeakField | undefined;
 		let lastHeight = 0;
 		masks.levels.forEach((level, index) => {
 			const reached = before + level.share;
 			const within = entered[index] ?? 0;
+			const own = (settled[index] ?? 0) - (settled[index + 1] ?? 0);
+			rolling += own * (1 - reached * reached) * reached;
 			if (level.painted && within > 0) {
 				const field = peaksOf(level.painted.room);
 				if (field !== lastField) {
 					lastField = field;
 					lastHeight = field.at(bentX, bentY, generator.peakFacet * intent * (1 - round), round);
 				}
-				peaks += (reached * reached - before * before) * within * lastHeight;
+				const share = (reached * reached - before * before) * within;
+				peaks += share * lastHeight;
+				// If both levels have the same field, the higher level's peaks are always taller.
+				const above = masks.levels[index + 1]?.painted;
+				if (above && intent > reached && peaksOf(above.room) !== field) {
+					const ownRound = roundAt(generator, reached);
+					const facet = generator.peakFacet * reached * (1 - ownRound);
+					beneath += share * field.at(bentX, bentY, facet, ownRound);
+				}
 			}
 			before = reached;
 		});
 		const roll = HALF + HALF * noise3(x / hillWavelengthM, y / hillWavelengthM, HILL_Z, hillSeed);
-		return (
-			(1 - intent * intent) * intent * generator.hillM * roll +
-			generator.peakM * Math.max(peaks, alone)
-		);
+		return rolling * generator.hillM * roll + generator.peakM * Math.max(peaks, beneath, alone);
 	};
-	/** How far into an area of low ground a cell of the window lies, 0 to 1. The edge ramps as a range's does. */
-	const withinSunk = (zone: WindowZone | undefined, k: number): number => {
+	/**
+	 * How far a cell of the window has the look of low ground, 0 to 1. The look comes in from the
+	 * edge with the plain, and fades out over the water or the slope beside the area.
+	 */
+	const withinSunk = (zone: LowZone | undefined, k: number): number => {
 		const depth = zone?.depth[k] ?? 0;
 		const rampM = Math.min(edgeRampM, (zone?.room[k] ?? 0) * RAMP_OF_ROOM);
-		if (depth <= 0 || rampM <= 0) return 0;
 		const fromM = generator.peakStartOfRamp * rampM;
-		return depth > fromM ? smoothstep((depth - fromM) / (rampM - fromM)) : 0;
+		if (rampM <= 0 || depth <= fromM) return 0;
+		const within = smoothstep((depth - fromM) / (rampM - fromM));
+		return zone?.cells[k] === 1 ? within : within * (1 - smoothstep((zone?.away[k] ?? 0) / rampM));
 	};
-	/** How far into low ground and into a marsh a cell of the window lies, and how much lower the ground is there. */
-	const basinAt = (k: number): { low: number; marsh: number; dropM: number } => {
+	/**
+	 * How far down the slope of low ground a cell of the window lies, 0 to 1. The slope starts at the
+	 * edge with the plain. Under the hills beside low ground it rises again, and under a plateau it
+	 * ends at the cliff.
+	 */
+	const slopeOf = (zone: LowZone | undefined, k: number, climbed: number): number => {
+		const depth = zone?.depth[k] ?? 0;
+		const easedM = easeWithin(zone?.room[k] ?? 0);
+		if (depth <= 0 || easedM <= 0) return 0;
+		const down = smoothstep(depth / easedM);
+		if (zone?.cells[k] === 1) return down;
+		return down * (1 - climbed) * (1 - smoothstep((zone?.away[k] ?? 0) / easeM));
+	};
+	/** How far into low ground and into a marsh a cell of the window lies. The slopes beside a marsh hold no water. */
+	const basinAt = (k: number, onLand: boolean): { low: number; marsh: number } => {
 		const low = withinSunk(sunk[0], k);
+		const dry = onLand && marshland?.cells[k] !== 1;
+		return { low, marsh: dry ? 0 : withinSunk(marshland, k) };
+	};
+	/**
+	 * How far low ground lowers a cell of the window, 0 to 1, and by how many meters. A narrow strip
+	 * is only a shallow dip.
+	 */
+	const letDownAt = (k: number, climbed: number): { down: number; dropM: number } => {
+		const down = slopeOf(sunk[0], k, climbed);
 		let dropM = 0;
 		masks.basins.forEach((step, index) => {
-			dropM += step.dropM * (sunk[index] === sunk[0] ? low : withinSunk(sunk[index], k));
+			const zone = sunk[index];
+			const share = easeWithin(zone?.room[k] ?? 0) / easeM;
+			dropM += step.dropM * share * (zone === sunk[0] ? down : slopeOf(zone, k, climbed));
 		});
-		return { low, marsh: marshland === sunk[0] ? low : withinSunk(marshland, k), dropM };
+		return { down, dropM };
 	};
 	const scarpM = generator.scarpMm * metersPerMm;
 	const gullyM = generator.gullyMm * metersPerMm;
@@ -1441,7 +1524,7 @@ function computeTile(
 			if (toCoast <= 0) {
 				// Water beside low ground is as low: its tone reaches the very shore.
 				if (lows) {
-					const { low, marsh } = basinAt(k);
+					const { low, marsh } = basinAt(k, false);
 					lows[cell] = low;
 					if (marshes) marshes[cell] = marsh;
 				}
@@ -1463,15 +1546,16 @@ function computeTile(
 				raised[cell] = liftedM;
 			}
 			if (lows) {
-				const { low, marsh, dropM } = basinAt(k);
+				const { low, marsh } = basinAt(k, true);
 				if (marshes) marshes[cell] = marsh;
-				if (low > 0) {
+				lows[cell] = low;
+				const { down, dropM } = letDownAt(k, table?.climbed ?? 0);
+				if (down > 0) {
 					// Low ground lies lower all over, and near the water has no bank: the shore's
 					// step is taken out of it, less and less as the land rises inland. It keeps a
 					// little of that rise, so it never sinks to the water's level.
-					const atShore = 1 - smoothstep(toCoast / riseM);
-					height = Math.max(height - dropM - low * atShore * bank, generator.basinFloor * rise);
-					lows[cell] = low;
+					const bankM = down * (1 - smoothstep(toCoast / riseM)) * bank;
+					height = Math.max(height - dropM - bankM, generator.basinFloor * rise);
 				}
 			}
 			heights[cell] = Math.max(0, height);
@@ -1711,6 +1795,11 @@ function addBlocks(print: Fingerprint, blocks: Blocks, wide: number, span: Block
 	}
 }
 
+/** The lowest height of the plain, inland of the shore's rise. */
+export function plainFloorM(generator: TerrainGenerator): number {
+	return generator.bankM + generator.landRiseM - generator.lowlandNoiseM;
+}
+
 /** The tallest the terrain can stand: bounds how far the tilted view lifts anything. */
 export function maxHeightM(generator: TerrainGenerator): number {
 	return (
@@ -1826,12 +1915,12 @@ function roomReachCells(generator: TerrainGenerator): number {
 }
 
 /**
- * How deep inside a painted edge the ground can still be rising, in cells: as far as its
- * ramp runs. (How large peaks grow is read from the region's coarse fields, not from a tile's
- * own window.)
+ * How deep inside a painted edge the ground can still be changing, in cells: as far as its ramp
+ * runs, or the lie of the land eases. (How large peaks grow is read from the region's coarse
+ * fields, not from a tile's own window.)
  */
 function edgeDepthCells(generator: TerrainGenerator): number {
-	return Math.ceil(generator.edgeRampMm / generator.cellMm);
+	return Math.ceil(Math.max(generator.edgeRampMm, generator.easeMm) / generator.cellMm);
 }
 
 export function heightfield(input: HeightInput, cache: HeightCache): Heights {
@@ -1849,8 +1938,10 @@ export function heightfield(input: HeightInput, cache: HeightCache): Heights {
 		cache.sea.last = undefined;
 		return { cellM, offshoreCells, tiles };
 	}
+	// A cell's depth depends on the ground within an edge's reach, and whether that ground counts as
+	// part of the area depends on cells within the same reach of it.
 	const padCells =
-		Math.max(coastReachCells(generator), edgeDepthCells(generator), roomPadCells(ROOM_CELLS)) +
+		Math.max(coastReachCells(generator), edgeDepthCells(generator) * 2, roomPadCells(ROOM_CELLS)) +
 		PAD_EXTRA_CELLS;
 	const reachTiles = Math.ceil(padCells / T);
 	const key = JSON.stringify({
@@ -1960,15 +2051,19 @@ export function heightfield(input: HeightInput, cache: HeightCache): Heights {
 				(ti + 1) * tileM + shoreReadM,
 				(tj + 1) * tileM + shoreReadM,
 			);
-			// Relief changes a tile only if the tile holds relief, or a plateau whose scarp the relief
-			// runs up. Otherwise relief painted next to the tile is left out of its key.
+			// Relief changes a tile only if the tile holds relief, a plateau whose scarp the relief runs
+			// up, or has low ground near, which runs on to its foot. Otherwise relief painted next to the
+			// tile is left out of its key.
 			const own = blocksAround(grid, blockCells, ti, tj, 0);
 			const rises = [...masks.levels, ...masks.tables].some(
 				({ painted }) => painted && heldIn(painted.blocks, blocksWide, own),
 			);
+			const nearLow = masks.basins.some(
+				({ painted }) => painted && heldIn(painted.blocks, blocksWide, read),
+			);
 			zones.forEach((zone, index) => {
 				if (!zone || !heldIn(zone.blocks, blocksWide, read)) return;
-				if (index < masks.levels.length && !rises) return;
+				if (index < masks.levels.length && !rises && !nearLow) return;
 				reads.add(index + 1);
 				addBlocks(reads, zone.blocks, blocksWide, read);
 				const sized = blocksAround(grid, blockCells, ti, tj, roomRing);

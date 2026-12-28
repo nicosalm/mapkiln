@@ -123,6 +123,12 @@ export interface WatercourseGenerator {
 	valleyMm: number;
 	valleyNarrowest: number;
 	/**
+	 * A river that has crossed low ground runs far below the plain. Its valley is wider there, by one
+	 * usual width for each time this many meters that the water lies too low. Otherwise the river
+	 * would run in a trench.
+	 */
+	valleyWidensM: number;
+	/**
 	 * Through high ground a valley narrows to a gorge: it is half as wide where the ground
 	 * stands this far over the banks, and narrower again the higher it stands, so peaks beside
 	 * a course keep their shape.
@@ -228,6 +234,7 @@ export const watercourseGenerator: WatercourseGenerator = {
 	valleyDropM: 80,
 	valleyMm: 2,
 	valleyNarrowest: 0.45,
+	valleyWidensM: 70,
 	gorgeM: 500,
 	valleyFlowShare: 0.2,
 	clearMm: 0.4,

@@ -13,7 +13,14 @@ import fc from 'fast-check';
 import { describe, expect, it } from 'vitest';
 import { ringToPath } from '../geometry';
 import { circle, FRAME, METERS_PER_MM } from '../test-fixtures';
-import { groundReader, HeightCache, type Heights, heightfield, maxHeightM } from './heightfield';
+import {
+	groundReader,
+	HeightCache,
+	type Heights,
+	heightfield,
+	maxHeightM,
+	plainFloorM,
+} from './heightfield';
 import { carved, RiverCache } from './rivers';
 import {
 	type Watercourse,
@@ -90,6 +97,7 @@ function inputFor(
 		generator: { ...watercourseGenerator, ...weather },
 		climate,
 		extent: EXTENT,
+		plainFloorM: plainFloorM(terrainGenerator),
 		maxHeightM: maxHeightM(terrainGenerator),
 		seaDepthM: terrainGenerator.seaDepthM,
 		frame: FRAME,
@@ -866,6 +874,111 @@ describe('the ground carved by watercourses', () => {
 		for (const [id, tile] of fresh.tiles) {
 			expect(second.tiles.get(id)?.fingerprint).toBe(tile.fingerprint);
 		}
+	});
+
+	// Regression: a river cannot rise again after low ground, so it ran up to 300 m below the plain,
+	// in a trench with walls nearly twice as steep as the banks of other rivers.
+	describe('past low ground', () => {
+		const LOW_RADIUS_M = 110_000;
+		const basin = heightfield(
+			{
+				land: [ringToPath(circle(0, 0, ISLAND_RADIUS_M), FRAME.quantumM, 0)],
+				relief: fantasyPack.relief.map((cls: ReliefClass) => ({
+					cls,
+					outline:
+						cls.id === 'lowland' ? [ringToPath(circle(0, 0, LOW_RADIUS_M), FRAME.quantumM, 0)] : [],
+				})),
+				generator: terrainGenerator,
+				frame: FRAME,
+				metersPerMm: METERS_PER_MM,
+			},
+			new HeightCache(),
+		);
+		const rivers = watercourses(inputFor({}, basin), new WatercourseCache()).courses;
+		const before = groundReader(basin);
+		const after = groundReader(carved(basin, rivers, options, new RiverCache()));
+		const isLow = (x: number, y: number) => Math.hypot(x, y) < LOW_RADIUS_M;
+
+		/** The most the ground changes from cell to cell along a line across a course at one of its points. */
+		function steepestAcross(points: number[][], i: number): number {
+			const [ax = 0, ay = 0] = points[i - 1] ?? [];
+			const [x = 0, y = 0] = points[i] ?? [];
+			const [bx = 0, by = 0] = points[i + 1] ?? [];
+			const length = Math.hypot(bx - ax, by - ay) || 1;
+			const heightAt = (cell: number) =>
+				after.heightAt(
+					x - ((by - ay) / length) * cell * CELL_M,
+					y + ((bx - ax) / length) * cell * CELL_M,
+				);
+			const reach = Math.ceil((VALLEY_M * 1.5) / CELL_M);
+			let steepest = 0;
+			for (let cell = -reach; cell < reach; cell++) {
+				steepest = Math.max(steepest, Math.abs(heightAt(cell + 1) - heightAt(cell)));
+			}
+			return steepest;
+		}
+
+		it('runs on in a valley about as gentle as any other', () => {
+			const past: number[] = [];
+			const elsewhere: number[] = [];
+			for (const river of rivers) {
+				const points = pointsOf(river);
+				let beenLow = false;
+				points.forEach(([x = 0, y = 0], i) => {
+					beenLow ||= isLow(x, y);
+					const height = before.heightAt(x, y);
+					if (isLow(x, y) || height < PLAIN_ABOVE_M || height > PLAIN_BELOW_M) return;
+					if (i > 0 && (river.halves[i] ?? 0) > 0) {
+						(beenLow ? past : elsewhere).push(steepestAcross(points, i));
+					}
+				});
+			}
+			const typical = (steps: number[]) =>
+				steps.sort((a, b) => a - b)[Math.floor(steps.length / 2)] ?? 0;
+			expect(past.length).toBeGreaterThan(20);
+			expect(elsewhere.length).toBeGreaterThan(20);
+			expect(typical(past)).toBeLessThan(typical(elsewhere) * 1.4);
+		});
+
+		it('lets a wide valley run on across the border of a tile', () => {
+			// The widest water, far below the plain, runs along a border 3 mm west of it.
+			const POINTS = 41;
+			const along = (value: number) => new Float64Array(POINTS).fill(value);
+			const x = T * CELL_M - 3 * METERS_PER_MM;
+			const river: Watercourse = {
+				course: Float64Array.from({ length: POINTS * 2 }, (_, k) =>
+					k % 2 === 0 ? x : (k - POINTS) * CELL_M,
+				),
+				halves: along(WIDEST_M / 2),
+				levels: along(0),
+				beds: along(watercourseGenerator.depthM),
+				drops: along(watercourseGenerator.valleyDropM),
+				spreads: along(3),
+			};
+			const lowered = groundReader(carved(ground, [river], options, new RiverCache()));
+			const cutAt = (cell: number) =>
+				read.heightAt((cell + 0.5) * CELL_M, 0) - lowered.heightAt((cell + 0.5) * CELL_M, 0);
+			const [west, beside, east] = [cutAt(T - 2), cutAt(T - 1), cutAt(T)];
+			expect(east).toBeGreaterThan(10);
+			expect(beside - east).toBeLessThan((west - beside) * 1.5);
+		});
+
+		it('widens no valley of a world without low ground', () => {
+			expect(rivers.some(({ spreads }) => spreads !== undefined)).toBe(true);
+			for (const { spreads } of courses) expect(spreads).toBeUndefined();
+		});
+
+		it('gives what a fresh carve gives when one of its rivers dries up', () => {
+			const cache = new RiverCache();
+			carved(basin, rivers, options, cache);
+			for (const dry of rivers.filter(({ spreads }) => spreads).slice(0, 4)) {
+				const flowing = rivers.filter((river) => river !== dry);
+				const kept = carved(basin, flowing, options, cache);
+				for (const [id, tile] of carved(basin, flowing, options, new RiverCache()).tiles) {
+					expect(kept.tiles.get(id)?.heights, id).toEqual(tile.heights);
+				}
+			}
+		});
 	});
 
 	it('is the ground itself where there are no courses', () => {

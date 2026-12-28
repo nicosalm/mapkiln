@@ -79,6 +79,11 @@ export interface Watercourse {
 	beds: Float64Array;
 	/** How far the land falls to the course across its valley. */
 	drops: Float64Array;
+	/**
+	 * How many times its usual width the valley is. It is above 1 where the water lies far below the
+	 * plain, and absent if that is nowhere.
+	 */
+	spreads?: Float64Array;
 	/** Water a marsh holds, a pond or a channel of it: a style may draw its banks finer. */
 	marsh?: true;
 }
@@ -101,6 +106,8 @@ export interface WatercourseInput {
 	climate: ClimateGenerator;
 	/** The world's bounds: latitude runs from its north edge to its south. */
 	extent: Bounds;
+	/** The lowest height of the plain. A river that lies too low for it has crossed low ground. */
+	plainFloorM: number;
 	/** The tallest the ground can stand and the deepest the sea: elevations are shares of them. */
 	maxHeightM: number;
 	seaDepthM: number;
@@ -521,11 +528,11 @@ function bow(t: number): number {
 }
 
 function inputsKey(input: WatercourseInput) {
-	const { generator, climate, extent, maxHeightM, seaDepthM, frame, metersPerMm } = input;
+	const { generator, climate, extent, frame, metersPerMm } = input;
+	const { plainFloorM, maxHeightM, seaDepthM } = input;
+	const ground = { plainFloorM, maxHeightM, seaDepthM };
 	return new Fingerprint()
-		.addString(
-			JSON.stringify({ generator, climate, extent, maxHeightM, seaDepthM, frame, metersPerMm }),
-		)
+		.addString(JSON.stringify({ generator, climate, extent, ground, frame, metersPerMm }))
 		.digest();
 }
 
@@ -874,11 +881,15 @@ export function watercourses(input: WatercourseInput, cache: WatercourseCache): 
 			}
 		}
 		const levels = new Float64Array(halves.length);
+		const spreads = new Float64Array(halves.length);
 		let level = Number.POSITIVE_INFINITY;
 		for (let i = 0; i < levels.length; i++) {
 			const height = read.heightAt(course[i * 2] ?? 0, course[i * 2 + 1] ?? 0);
-			level = Math.min(level, Math.max(0, height - (beds[i] ?? 0) - (drops[i] ?? 0)));
+			const banksM = (beds[i] ?? 0) + (drops[i] ?? 0);
+			level = Math.min(level, Math.max(0, height - banksM));
 			levels[i] = level;
+			const tooLowM = Math.max(0, Math.min(height, input.plainFloorM) - banksM - level);
+			spreads[i] = 1 + tooLowM / generator.valleyWidensM;
 		}
 		return {
 			course: Float64Array.from(course),
@@ -886,6 +897,7 @@ export function watercourses(input: WatercourseInput, cache: WatercourseCache): 
 			levels,
 			beds: Float64Array.from(beds),
 			drops: Float64Array.from(drops),
+			...(spreads.some((spread) => spread > 1) ? { spreads } : {}),
 		};
 	};
 

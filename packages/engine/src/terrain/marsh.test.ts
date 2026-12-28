@@ -9,7 +9,14 @@ import type { Paths64 } from 'clipper2-ts';
 import { describe, expect, it } from 'vitest';
 import { ringToPath } from '../geometry';
 import { circle, FRAME, METERS_PER_MM } from '../test-fixtures';
-import { groundReader, HeightCache, type Heights, heightfield, maxHeightM } from './heightfield';
+import {
+	groundReader,
+	HeightCache,
+	type Heights,
+	heightfield,
+	maxHeightM,
+	plainFloorM,
+} from './heightfield';
 import { type Watercourse, WatercourseCache, type Watershed, watercourses } from './watercourses';
 
 const ISLAND_RADIUS_M = 600_000;
@@ -57,6 +64,7 @@ function watershedOn(
 			generator,
 			climate: { ...climateGenerator, latitudeDeg: 45, spanDeg: 0 },
 			extent: EXTENT,
+			plainFloorM: plainFloorM(terrainGenerator),
 			maxHeightM: maxHeightM(terrainGenerator),
 			seaDepthM: terrainGenerator.seaDepthM,
 			frame: FRAME,

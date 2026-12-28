@@ -17,15 +17,16 @@ const T = SURFACE_TILE_CELLS;
 const HALF = 0.5;
 /**
  * Numbers per stretch in the index: ax, ay, bx, by, then at a and at b in turn: half the
- * water's width, its level, how deep its banks hold it, how far its valley falls to it. Then 1
- * where a marsh holds the water.
+ * water's width, its level, how deep its banks hold it, how far its valley falls to it, and how
+ * many times its usual width the valley is. Then 1 where a marsh holds the water.
  */
-const STRETCH = 13;
+const STRETCH = 15;
 const HALVES = 4;
 const LEVELS = 6;
 const BEDS = 8;
 const DROPS = 10;
-const MARSH = 12;
+const SPREADS = 12;
+const MARSH = 14;
 /**
  * The ground is carved along every this-many-th point of a course, fewer still where it is a
  * dry valley: the ground's cells are coarser than a course's bends, a valley is gentler than
@@ -71,15 +72,18 @@ interface CourseSpan {
 	maxX: number;
 	maxY: number;
 	widestHalfM: number;
+	/** How many times its usual width the valley is at its widest. */
+	widestSpread: number;
 }
 
-function spanOf({ course, halves }: Watercourse): CourseSpan {
+function spanOf({ course, halves, spreads }: Watercourse): CourseSpan {
 	const span = {
 		minX: Number.POSITIVE_INFINITY,
 		minY: Number.POSITIVE_INFINITY,
 		maxX: Number.NEGATIVE_INFINITY,
 		maxY: Number.NEGATIVE_INFINITY,
 		widestHalfM: 0,
+		widestSpread: spreads?.reduce((most, spread) => Math.max(most, spread)) ?? 1,
 	};
 	for (let i = 0; i < halves.length; i++) {
 		const x = course[i * 2] ?? 0;
@@ -93,29 +97,35 @@ function spanOf({ course, halves }: Watercourse): CourseSpan {
 	return span;
 }
 
-const NO_COURSES: readonly Watercourse[] = [];
+/** The courses near a tile, and the most times its usual width that a valley of theirs is. */
+interface NearCourses {
+	courses: Watercourse[];
+	widestSpread: number;
+}
+
+const NONE_NEAR: NearCourses = { courses: [], widestSpread: 1 };
 
 /**
  * For each tile, the courses that could come near enough to matter to it, in the order given:
- * every course whose span, widened by its water and the reach, takes in the tile's center.
- * More than `nearDigest` finds near, never fewer.
+ * every course whose span, widened by its water and how far it can matter, takes in the tile's
+ * center. More than `nearDigest` finds near, never fewer.
  */
 function coursesByTile(
 	courses: readonly Watercourse[],
 	cellM: number,
-	reachM: number,
+	reachOf: (widestSpread: number) => number,
 	spans: WeakMap<Watercourse, CourseSpan>,
-): Map<string, Watercourse[]> {
+): Map<string, NearCourses> {
 	const tileM = T * cellM;
-	const withinM = tileM * Math.SQRT1_2 + reachM;
-	const byTile = new Map<string, Watercourse[]>();
+	const byTile = new Map<string, NearCourses>();
 	for (const course of courses) {
 		let span = spans.get(course);
 		if (!span) {
 			span = spanOf(course);
 			spans.set(course, span);
 		}
-		const widened = withinM + span.widestHalfM;
+		const { widestSpread } = span;
+		const widened = tileM * Math.SQRT1_2 + reachOf(widestSpread) + span.widestHalfM;
 		const firstTi = Math.ceil((span.minX - widened) / tileM - HALF);
 		const lastTi = Math.floor((span.maxX + widened) / tileM - HALF);
 		const firstTj = Math.ceil((span.minY - widened) / tileM - HALF);
@@ -123,9 +133,13 @@ function coursesByTile(
 		for (let tj = firstTj; tj <= lastTj; tj++) {
 			for (let ti = firstTi; ti <= lastTi; ti++) {
 				const id = tileKey(ti, tj);
-				const list = byTile.get(id);
-				if (list) list.push(course);
-				else byTile.set(id, [course]);
+				const near = byTile.get(id);
+				if (near) {
+					near.courses.push(course);
+					near.widestSpread = Math.max(near.widestSpread, widestSpread);
+				} else {
+					byTile.set(id, { courses: [course], widestSpread });
+				}
 			}
 		}
 	}
@@ -181,7 +195,7 @@ class Stretches {
 		let widest = 0;
 		let s = 0;
 		for (const watercourse of courses) {
-			const { course, halves, levels, beds, drops } = watercourse;
+			const { course, halves, levels, beds, drops, spreads } = watercourse;
 			const points = pointsOf(watercourse);
 			for (let i = 0; i + 1 < points.length; i++) {
 				for (const at of [0, 1]) {
@@ -194,6 +208,7 @@ class Stretches {
 					this.values[s + LEVELS + at] = levels[end] ?? 0;
 					this.values[s + BEDS + at] = beds[end] ?? 0;
 					this.values[s + DROPS + at] = drops[end] ?? 0;
+					this.values[s + SPREADS + at] = spreads?.[end] ?? 1;
 					minX = Math.min(minX, x);
 					maxX = Math.max(maxX, x);
 					minY = Math.min(minY, y);
@@ -402,8 +417,10 @@ function carveTile(
 		const bedRun = (values[s + BEDS + 1] ?? 0) - bedA;
 		const dropA = values[s + DROPS] ?? 0;
 		const dropRun = (values[s + DROPS + 1] ?? 0) - dropA;
-		const valleyA = valleyOf(halfA);
-		const valleyRun = valleyOf(halfA + halfRun) - valleyA;
+		const spreadA = values[s + SPREADS] ?? 1;
+		const spreadB = values[s + SPREADS + 1] ?? 1;
+		const valleyA = valleyOf(halfA) * spreadA;
+		const valleyRun = valleyOf(halfA + halfRun) * spreadB - valleyA;
 		// Only the cells the stretch's valley can reach are visited.
 		const farthestM = Math.max(valleyA, valleyA + valleyRun) + Math.max(halfA, halfA + halfRun);
 		const cellOf = (m: number) => Math.floor(m / cellM - HALF);
@@ -428,7 +445,8 @@ function carveTile(
 				const valleyHereM = valleyA + valleyRun * along;
 				if (fromBank >= valleyHereM) continue;
 				if (wet) {
-					const cover = smoothstep(fromBank / (valleyHereM * clearOfValley));
+					const usualM = valleyHereM / (spreadA + (spreadB - spreadA) * along);
+					const cover = smoothstep(fromBank / (usualM * clearOfValley));
 					if (cover < (clear[cell] ?? 0)) clear[cell] = cover;
 				}
 				const out = Math.max(0, fromBank);
@@ -535,24 +553,25 @@ export function carved(
 	const { generator, metersPerMm } = options;
 	const { cellM } = ground;
 	const valleyM = generator.valleyMm * metersPerMm;
-	// The farthest a stretch can matter to a tile: its valley, or its place in a bucket's list.
-	const reachM = Math.max(valleyM, (T / RIVERS.buckets + RIVERS.marginCells) * cellM);
+	const listedM = (T / RIVERS.buckets + RIVERS.marginCells) * cellM;
+	/** The farthest a stretch can matter to a tile: its valley, or its place in a bucket's list. */
+	const reachOf = (widestSpread: number) => Math.max(valleyM * widestSpread, listedM);
 	// The stretches of every course are sorted out only if some tile has to be looked at.
 	let sorted: { drawn: Stretches; cut: Stretches } | undefined;
 	const stretches = () => {
 		sorted ??= {
-			drawn: new Stretches(courses, reachM, EVERY_POINT),
-			cut: new Stretches(courses, reachM, CARVE_EVERY),
+			drawn: new Stretches(courses, reachOf(1), EVERY_POINT),
+			cut: new Stretches(courses, reachOf(1), CARVE_EVERY),
 		};
 		return sorted;
 	};
 	// Tiles are fingerprinted with a digest of how they are carved, worked out once.
 	const key = new Fingerprint().addString(JSON.stringify({ generator, metersPerMm })).digest();
-	const near = coursesByTile(courses, cellM, reachM, cache.spans);
+	const near = coursesByTile(courses, cellM, reachOf, cache.spans);
 	const tiles = new Map<string, HeightTile>();
 	const settled = new Map<string, Settled>();
 	for (const [id, tile] of ground.tiles) {
-		const nearby = near.get(id) ?? NO_COURSES;
+		const { courses: nearby, widestSpread } = near.get(id) ?? NONE_NEAR;
 		const held = cache.settled.get(id);
 		let carvedTile: HeightTile | undefined;
 		let reads: string | undefined;
@@ -561,9 +580,9 @@ export function carved(
 			reads = held.reads;
 		} else {
 			const { drawn, cut } = stretches();
-			const digest = nearDigest(tile, cellM, reachM, drawn);
+			const digest = nearDigest(tile, cellM, reachOf(widestSpread), drawn);
 			if (digest !== undefined) {
-				const along = cutAlong(tile, cellM, valleyM, cut);
+				const along = cutAlong(tile, cellM, valleyM * widestSpread, cut);
 				reads = new Fingerprint()
 					.addString(key)
 					.addString(tile.fingerprint)

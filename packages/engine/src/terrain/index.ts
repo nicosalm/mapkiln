@@ -14,6 +14,7 @@ export {
 	heightReachM,
 	maxHeightM,
 	peakAt,
+	plainFloorM,
 	type Summit,
 	summitOf,
 	tileReadFor,

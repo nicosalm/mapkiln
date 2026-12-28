@@ -66,7 +66,7 @@ export interface TerrainGenerator {
 	/** Gentle undulation everywhere on land: its height and the spacing of its swells. */
 	lowlandNoiseM: number;
 	lowlandWavelengthMm: number;
-	/** Rolling ground under partial intent (hills): its height and the spacing of its swells. */
+	/** Rolling ground among hills: its height and the spacing of its swells. */
 	hillM: number;
 	hillWavelengthMm: number;
 	/** Height of the tallest peaks, where intent is full. */
@@ -107,6 +107,8 @@ export interface TerrainGenerator {
 	edgeRampMm: number;
 	/** ...starting this share of the way along it, not at the edge itself. */
 	peakStartOfRamp: number;
+	/** Low ground slopes down from its edge over this distance, and rolling ground fades in over it. */
+	easeMm: number;
 	/** How far a peak's slopes run before reaching its foot, as a multiple of the spacing. */
 	peakReachOfSpacing: number;
 	/**
@@ -187,8 +189,9 @@ export const terrainGenerator: TerrainGenerator = {
 	peakSizeVariation: 0.3,
 	peakSizeWavelengthMm: 9,
 	foothillWay: 0.55,
-	edgeRampMm: 1.2,
+	edgeRampMm: 1.8,
 	peakStartOfRamp: 0.15,
+	easeMm: 2.5,
 	peakReachOfSpacing: 1.05,
 	peakHollow: 0.7,
 	peakVariation: 0.3,

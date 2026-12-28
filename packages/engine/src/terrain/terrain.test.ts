@@ -39,6 +39,14 @@ const plateau = classOf('plateau');
 const disc = (x: number, y: number, radius: number): Paths64 => [
 	ringToPath(circle(x, y, radius), FRAME.quantumM, 0),
 ];
+/** A rectangle, by its west, north, east and south sides. */
+const block = (west: number, north: number, east: number, south: number): Paths64 => [
+	ringToPath(
+		Float64Array.from([west, north, east, north, east, south, west, south]),
+		FRAME.quantumM,
+		0,
+	),
+];
 /** A disc around the origin with a round hole in its middle. */
 const ringOf = (radius: number, within: number): Paths64 => [
 	...disc(0, 0, radius),
@@ -175,16 +183,22 @@ describe('heightfield', () => {
 		}
 	});
 
+	// Regression: a hill on the edge of a range was sharpened into one of the range's peaks, and
+	// stood up to 280 m lower on that side.
 	it('lets mountains rise out of the hills around them, never out of a trough', () => {
-		const hillsOnly = heightsOf({ hills: disc(0, 0, RANGE_RADIUS_M * 1.6) });
-		const both = heightsOf({
-			hills: disc(0, 0, RANGE_RADIUS_M * 1.6),
-			mountains: disc(0, 0, RANGE_RADIUS_M),
-		});
+		// The rolling ground between hills gives way to a range, so it is left out.
+		const level = { ...terrainGenerator, hillM: 0 };
+		const around = disc(0, 0, RANGE_RADIUS_M * 1.6);
+		const hillsOnly = heightsOf({ hills: around }, new HeightCache(), level);
+		const both = heightsOf(
+			{ hills: around, mountains: disc(0, 0, RANGE_RADIUS_M) },
+			new HeightCache(),
+			level,
+		);
 		const lower = cells(hillsOnly, RANGE_RADIUS_M * 1.5);
 		const upper = cells(both, RANGE_RADIUS_M * 1.5);
 		for (const [key, height] of lower) {
-			expect(upper.get(key) ?? 0).toBeGreaterThan(height - terrainGenerator.hillM);
+			expect(upper.get(key) ?? 0).toBeGreaterThan(height - 0.01);
 		}
 	});
 
@@ -302,6 +316,29 @@ describe('a heightfield kept from one derive to the next', () => {
 		flat(farther, cache);
 		flat(farther, fresh);
 		expect(cache.computed - computedAfter).toBe(fresh.computed - computedFresh);
+	});
+
+	it('computes a tile again when relief is painted beside its low ground', () => {
+		const cache = new HeightCache();
+		// Low ground up to the tile's east edge, then hills begun against it, just across that edge.
+		const basin = block(
+			eastX + TILE_M * 0.5,
+			midY - TILE_M * 0.3,
+			eastX + TILE_M,
+			midY + TILE_M * 0.3,
+		);
+		const beside = block(
+			eastX + TILE_M,
+			midY - TILE_M * 0.3,
+			eastX + TILE_M * 1.3,
+			midY + TILE_M * 0.3,
+		);
+		const before = heightsOf({ lowland: basin }, cache);
+		const painted = { lowland: basin, hills: beside };
+		const after = heightsOf(painted, cache);
+		const id = `${EAST.ti},${EAST.tj}`;
+		expect(after.tiles.get(id)).not.toBe(before.tiles.get(id));
+		expect(new Map(after.tiles)).toEqual(new Map(heightsOf(painted).tiles));
 	});
 
 	/** An island small enough that working it out afresh is quick. */
@@ -438,6 +475,19 @@ describe('how a range meets the plain', () => {
 		// roughened before the ground is raised from it, and nothing of it wanders in after.
 		expect(tallestBetween(...belt)).toBeLessThan(tallestBetween(...middle) * 0.3);
 		expect(steepBetween(...belt)).toBeLessThan(steepBetween(...middle) * 0.6);
+	});
+
+	// Regression: rolling ground rose and fell again along the edge of every range, which stood in a
+	// ring up to 300 m high where a world's hills were set high.
+	it('with no ring of rolling ground around it', () => {
+		// Peaks of 1 m leave only the rolling ground, as high as a world may set it.
+		const rolling = { ...terrainGenerator, peakM: 1, hillM: 800 };
+		const painted = { mountains: disc(0, 0, RANGE_RADIUS_M) };
+		const ranged = cells(heightsOf(painted, new HeightCache(), rolling), RANGE_RADIUS_M);
+		const plain = cells(heightsOf({}), RANGE_RADIUS_M);
+		for (const [key, height] of ranged) {
+			expect(height - (plain.get(key) ?? 0)).toBeLessThan(1.01);
+		}
 	});
 
 	it('with every peak at full height when the pack asks for no foothills', () => {
@@ -619,6 +669,27 @@ describe('low ground', () => {
 			}
 		});
 
+		// Regression: its edge was as steep as the foot of a range, and steeper still the narrower
+		// it was painted.
+		it.each([1.5, 3, 6, 20])('slopes down gently where it is %f mm wide', (widthMm) => {
+			const halfM = (widthMm * METERS_PER_MM) / 2;
+			const strip = heightsOf({ lowland: block(-halfM, -LOW_RADIUS_M, halfM, LOW_RADIUS_M) });
+			const ground = terrainOf(strip).terrain;
+			const downAt = (i: number) => {
+				const x = (i + 0.5) * CELL_M;
+				return flat.heightAt(x, CELL_M / 2) - ground.heightAt(x, CELL_M / 2);
+			};
+			// An eased slope is half as steep again at its middle as it is on the whole.
+			const steepestM = ((DROP_M * 1.5) / terrainGenerator.easeMm) * terrainGenerator.cellMm;
+			const reach = Math.ceil(halfM / CELL_M) + 2;
+			let deepest = 0;
+			for (let i = -reach; i < reach; i++) {
+				expect(Math.abs(downAt(i + 1) - downAt(i))).toBeLessThan(steepestM * 1.1);
+				deepest = Math.max(deepest, downAt(i));
+			}
+			expect(deepest).toBeGreaterThan(DROP_M * 0.1);
+		});
+
 		it('does not reshape a range when it is first painted far away', () => {
 			const withBasin = heightsOf({
 				mountains: disc(0, 0, RANGE_RADIUS_M),
@@ -681,6 +752,48 @@ describe('low ground', () => {
 			const alone = heightsOf({ marsh: inner });
 			const both = heightsOf({ marsh: inner, lowland: disc(-600_000, 0, 60_000) });
 			expect(both.tiles.get('0,0')).toEqual(alone.tiles.get('0,0'));
+		});
+	});
+
+	// Regression: low ground climbed back to the plain at its own edge, which left a shelf of
+	// ordinary land along the foot of whatever rose beside it.
+	describe('beside ground that rises', () => {
+		const west = block(-LOW_RADIUS_M, -LOW_RADIUS_M, 0, LOW_RADIUS_M);
+		const east = block(0, -LOW_RADIUS_M, LOW_RADIUS_M, LOW_RADIUS_M);
+		/** Peaks of 1 m and no rolling ground leave the lie of the land alone. */
+		const level = { ...terrainGenerator, peakM: 1, hillM: 0 };
+		const alongEdge = [-0.5, -0.2, 0, 0.3, 0.6].map((share) => share * LOW_RADIUS_M);
+
+		it.each(['hills', 'mountains', 'plateau'] as const)('runs on to the foot of %s', (kind) => {
+			const painted = { lowland: west, [kind]: east };
+			const beside = terrainOf(heightsOf(painted, new HeightCache(), level)).terrain;
+			for (const y of alongEdge) {
+				const downM = flat.heightAt(-CELL_M, y) - beside.heightAt(-CELL_M, y);
+				expect(downM, `${y}`).toBeGreaterThan(DROP_M - 2);
+			}
+		});
+
+		it('leaves the top of a plateau above it level, right up to its rim', () => {
+			const RAISE_M = plateau.tableM ?? 0;
+			let onTop = 0;
+			for (const [id, tile] of heightsOf({ lowland: west, plateau: east }).tiles) {
+				const plain = plains.tiles.get(id);
+				tile.raised?.forEach((liftedM, k) => {
+					if (liftedM < RAISE_M) return;
+					onTop += 1;
+					expect((tile.heights[k] ?? 0) - (plain?.heights[k] ?? 0)).toBeCloseTo(RAISE_M, 1);
+				});
+			}
+			expect(onTop).toBeGreaterThan(0);
+		});
+
+		it('holds no water on the slopes beside a marsh', () => {
+			for (const { ti, marsh: held } of heightsOf({ marsh: west, hills: east }).tiles.values()) {
+				held?.forEach((share, k) => {
+					const x = (ti * SURFACE_TILE_CELLS + (k % SURFACE_TILE_CELLS) + 0.5) * CELL_M;
+					if (x > 0) expect(share).toBe(0);
+				});
+			}
 		});
 	});
 
