@@ -96,7 +96,7 @@
 		{#if staff}
 			<DropdownMenu.Item>
 				{#snippet child({ props })}
-					<a href="/admin" {...props}><ShieldIcon />Admin</a>
+					<a href="/admin" {...props}><ShieldIcon />Admin panel</a>
 				{/snippet}
 			</DropdownMenu.Item>
 		{/if}

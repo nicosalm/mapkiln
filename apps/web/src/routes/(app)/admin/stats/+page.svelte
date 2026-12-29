@@ -161,7 +161,7 @@
 </script>
 
 <svelte:head>
-	<title>{tabTitle('Stats', 'Admin')}</title>
+	<title>{tabTitle('Stats', 'Admin panel')}</title>
 </svelte:head>
 
 {#snippet explained(figure: Figure)}

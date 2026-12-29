@@ -11,7 +11,7 @@
 	let { data, children }: LayoutProps = $props();
 </script>
 
-<PageHead title="Admin">
+<PageHead title="Admin panel">
 	{#snippet actions()}
 		<AdminNav path={page.url.pathname} waiting={data.waitingFlags} />
 	{/snippet}

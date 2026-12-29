@@ -26,7 +26,7 @@
 </script>
 
 <svelte:head>
-	<title>{tabTitle('Codes', 'Admin')}</title>
+	<title>{tabTitle('Codes', 'Admin panel')}</title>
 </svelte:head>
 
 <div class={PAGE_COLUMN}>

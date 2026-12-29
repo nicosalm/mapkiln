@@ -8,7 +8,7 @@ import { DARK_CLASS, frame } from '../landing/test-frame';
 import AdminNav from './admin-nav.svelte';
 
 const tab = (name: string | RegExp) =>
-	page.getByRole('navigation', { name: 'Admin' }).getByRole('link', { name });
+	page.getByRole('navigation', { name: 'Admin panel' }).getByRole('link', { name });
 
 describe('the admin area’s tabs', () => {
 	it('mark the page open, an account’s own page among the accounts', async () => {

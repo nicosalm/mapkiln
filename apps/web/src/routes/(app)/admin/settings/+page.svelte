@@ -23,7 +23,7 @@
 </script>
 
 <svelte:head>
-	<title>{tabTitle('Settings', 'Admin')}</title>
+	<title>{tabTitle('Settings', 'Admin panel')}</title>
 </svelte:head>
 
 {#snippet panel(section: Section, title: string, fields: Snippet)}

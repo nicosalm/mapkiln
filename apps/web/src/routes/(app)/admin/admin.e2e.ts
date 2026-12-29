@@ -103,9 +103,9 @@ test('an admin with two-factor grants an account a tier and ends it, each kept i
 }) => {
 	await signInAsAdmin(page);
 	await page.goto('/admin');
-	await expect(page.getByRole('heading', { name: 'Admin', level: 1 })).toBeVisible();
+	await expect(page.getByRole('heading', { name: 'Admin panel', level: 1 })).toBeVisible();
 	await expect(
-		page.getByRole('navigation', { name: 'Admin' }).getByRole('link', { name: 'Accounts' }),
+		page.getByRole('navigation', { name: 'Admin panel' }).getByRole('link', { name: 'Accounts' }),
 	).toHaveAttribute('aria-current', 'page');
 
 	const email = freshEmail('granted');
@@ -143,7 +143,7 @@ test('an admin with two-factor grants an account a tier and ends it, each kept i
 	);
 
 	const stats = page
-		.getByRole('navigation', { name: 'Admin' })
+		.getByRole('navigation', { name: 'Admin panel' })
 		.getByRole('link', { name: 'Stats' });
 	await stats.click();
 	await expect(stats).toHaveAttribute('aria-current', 'page');
@@ -273,7 +273,7 @@ test('an admin takes down a world flagged from the gallery, its owner told why, 
 
 	await page.goto('/admin');
 	await page
-		.getByRole('navigation', { name: 'Admin' })
+		.getByRole('navigation', { name: 'Admin panel' })
 		.getByRole('link', { name: /^Flags/ })
 		.click();
 	const flagged = page
@@ -362,7 +362,7 @@ test('an admin makes a batch of codes, one followed from its link puts an accoun
 	const batch = `Testers ${crypto.randomUUID().slice(0, 8)}`;
 	await page.goto('/admin');
 	await page
-		.getByRole('navigation', { name: 'Admin' })
+		.getByRole('navigation', { name: 'Admin panel' })
 		.getByRole('link', { name: 'Codes' })
 		.click();
 	await page.getByLabel('Batch name').fill(batch);
