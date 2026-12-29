@@ -750,6 +750,20 @@ create table world_versions (            -- version history; each state in R2 at
 );
 ```
 
+**The site's settings** (set in the admin area, one row)
+
+```sql
+create table site_settings (
+  id boolean primary key default true check (id),
+  notice text,                            -- one line over every page; read by anyone through site_status()
+  signups_paused boolean not null default false,  -- held by a trigger before an insert into auth.users
+  discord_invite text,                    -- where /discord leads; only Discord's own addresses
+  updated_by uuid, updated_at timestamptz not null default now()
+);
+```
+
+Where staff are told of reports is in R2, at `settings/report-email`, since a report's own request reads it.
+
 **Gallery** (PLAN D86, D92, D101)
 
 ```sql

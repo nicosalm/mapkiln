@@ -91,6 +91,9 @@ test('a visitor finds no admin area', async ({ page }) => {
 test('nor does an account the config does not name', async ({ page }) => {
 	test.skip(!process.env.ACCOUNTS, 'needs a local Supabase');
 	await signIn(page, freshEmail('not-admin'));
+	expect((await page.request.get('/admin/stats/signups?from=2026-12-01&days=1')).status()).toBe(
+		HTTP.notFound,
+	);
 	expect((await page.goto('/admin'))?.status()).toBe(HTTP.notFound);
 	expect((await page.goto(`/admin/accounts/${E2E_ADMIN_ID}`))?.status()).toBe(HTTP.notFound);
 });
@@ -418,4 +421,66 @@ test('an admin makes a batch of codes, one followed from its link puts an accoun
 	expect(kept).toEqual(
 		expect.arrayContaining([`codes.make ${batch}`, 'codes.view ', `codes.delete ${batch}`]),
 	);
+});
+
+test('an admin sets where /discord leads, and nothing but an invite is taken', async ({ page }) => {
+	await signInAsAdmin(page);
+	await page.goto('/admin/settings');
+	const panel = page.getByRole('form', { name: 'Discord' });
+	const field = panel.getByLabel('Invite link');
+	const save = panel.getByRole('button', { name: 'Save' });
+	const leadsTo = async () =>
+		(await page.request.get('/discord', { maxRedirects: 0 })).headers().location;
+	const before = await field.inputValue();
+	expect(await leadsTo()).toBe(before);
+
+	await field.fill('https://example.com/discord');
+	await save.click();
+	await expect(panel.getByRole('alert')).toContainText('Enter a Discord invite link');
+	await expect(field).toHaveValue('https://example.com/discord');
+	expect(await leadsTo()).toBe(before);
+
+	const invite = `https://discord.gg/e2e-${crypto.randomUUID().slice(0, 8)}`;
+	for (const link of [invite, before]) {
+		await field.fill(link);
+		await save.click();
+		await expect(panel.getByRole('status')).toHaveText('Discord link saved.');
+		await expect(field).toHaveValue(link);
+		expect(await leadsTo()).toBe(link);
+	}
+
+	const kept = await auditedBy(E2E_ADMIN_ID);
+	expect(kept.filter((row) => row.action === 'settings.discord').length).toBeGreaterThan(1);
+});
+
+test('an admin sees who signed up on a day behind its column, each leading to their account', async ({
+	page,
+}) => {
+	await signInAsAdmin(page);
+	const email = freshEmail('signed-up');
+	const id = await makeAccount(email);
+	await page.goto('/admin/stats');
+	const days = page
+		.getByRole('group', { name: 'Daily sign-ups, last 30 days (UTC)' })
+		.getByRole('button');
+	const dialog = page.getByRole('dialog', { name: /^Sign-ups on / });
+	await expect(async () => {
+		await days.last().click();
+		await expect(dialog).toBeVisible({ timeout: DIALOG_LOOK_MS });
+	}).toPass();
+	await expect(factOf(dialog, 'Signed up with')).toContainText('Email');
+	await expect(
+		dialog.getByRole('list', { name: 'Accounts' }).getByRole('link').first(),
+	).toBeVisible();
+	const answer = await page.request.get(
+		`/admin/stats/signups?from=${new Date().toISOString().slice(0, 10)}&days=1`,
+	);
+	expect((await answer.json()).total).toBeGreaterThan(0);
+	expect((await page.request.get('/admin/stats/signups?from=soon&days=1')).status()).toBe(422);
+	const link = dialog.getByRole('link').first();
+	await expect(link).toHaveAttribute('href', /^\/admin\/accounts\/[0-9a-f-]{36}$/);
+	expect((await page.goto(`/admin/accounts/${id}`))?.status()).toBe(200);
+
+	const kept = (await auditedBy(E2E_ADMIN_ID)).map(({ action }) => action);
+	expect(kept).toContain('stats.signups');
 });

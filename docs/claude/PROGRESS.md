@@ -2613,3 +2613,14 @@ Nico asked, before production, for the app to be lean in what it stores. Preview
 - **A pointer** is sent only while someone else is in the world. Alone, a moving pointer kept the room awake with up to 20 messages a second. Whoever comes in is shown everyone there again, since a room that has slept has forgotten them.
 
 **To deploy:** the migration, the realtime Worker and the app. A Worker not yet deployed answers 404, and Postgres tells it again later.
+
+## The admin area's charts and rules (2026-12-29)
+
+- **The charts** on Stats are drawn in pixels that thin away from the count, as the site's dragon and chest are shaded (Nico's pick of three dotted looks). A column's solid end stands at its count exactly, and the ring gives each part its share, the smallest at least a pixel. The line of the average stays smooth, rimmed in the card's color so it reads over the pixels, with a dot at the latest.
+- **Rules** gives each rule a name to look it up by, in two columns, by what it governs. It was 21 sentences in five boxes. The limits stood as tiles over them for an hour and went back among the rules (Nico's call): they are not figures that change.
+- **A column of the sign-ups opens** who signed up that day or week: how many came back, made a world and signed up which way, and each account, leading to its page.
+- **Settings** is a new tab, for what may have to change at once and without a deploy, each change kept in the audit log.
+  - **New accounts** can be paused. It is held in Postgres, on the making of an account, so no way of signing up goes round it, and those with an account sign in as before.
+  - **A notice**, one line over every page and the editor. The server writes it into each page, reading it at most once a minute, so it is there in the first frame and no visit asks the database for it.
+  - **Where staff are told of reports**, before then only `MODERATION_EMAIL`, which still holds until an address is set. It is kept in R2 (`settings/report-email`): a report's own request reads it, and in Postgres only the service role could.
+  - **The invite `/discord` leads to.** Only Discord's own addresses are taken, and the app's own holds where none can be read.

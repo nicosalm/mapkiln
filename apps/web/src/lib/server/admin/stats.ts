@@ -3,7 +3,11 @@
 
 import { z } from 'zod';
 import { SIGNUP_RANGES, type SignupRange } from '../../admin/signup-range';
+import { type Signups, SignupsSchema } from '../../admin/signups';
 import type { Supabase } from '../../supabase/types';
+
+/** The most accounts one column lists. */
+const SIGNUPS_LISTED = 100;
 
 const StatsSchema = z.object({
 	accounts: z.number(),
@@ -60,4 +64,15 @@ export async function loadStats(service: Supabase, range: SignupRange): Promise<
 	const { data, error } = await service.rpc('admin_stats', { p_days: SIGNUP_RANGES[range] });
 	if (error) throw new Error(error.message);
 	return StatsSchema.parse(data);
+}
+
+/** Who signed up from a day on, over so many days. */
+export async function loadSignups(service: Supabase, from: string, days: number): Promise<Signups> {
+	const { data, error } = await service.rpc('admin_signups', {
+		p_from: from,
+		p_days: days,
+		p_limit: SIGNUPS_LISTED,
+	});
+	if (error) throw new Error(error.message);
+	return SignupsSchema.parse(data);
 }

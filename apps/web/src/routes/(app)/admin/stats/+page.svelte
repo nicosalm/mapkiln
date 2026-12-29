@@ -1,16 +1,18 @@
 <!--
 	The admin area's stats (PLAN D49): the headline figures in a row of tiles, then the accounts by
 	last activity, the worlds, collaboration and supporters each as a list of figures, sign-ups a day
-	over the last month with their trend, and the largest worlds beside the accounts with the most
-	karma. A figure whose name does not say what it counts says so behind its (i).
+	over the last month with their trend, each day leading to who signed up, and the largest worlds
+	beside the accounts with the most karma. A figure whose name does not say what it counts says so behind its (i).
 -->
 <script lang="ts">
 	import InfoIcon from '@lucide/svelte/icons/info';
 	import { WORLD_MAX_BYTES } from '@map/sync';
 	import { formatBytes } from '#lib/admin/format.js';
-	import { SIGNUP_RANGE_PARAM, type SignupRange } from '#lib/admin/signup-range.js';
+	import { SIGNUP_RANGE_PARAM, SIGNUPS_DAYS_PARAM, SIGNUPS_FROM_PARAM, SIGNUPS_PATH, type SignupRange } from '#lib/admin/signup-range.js';
+	import { SignupsSchema } from '#lib/admin/signups.js';
 	import DailyBars from '#lib/components/admin/daily-bars.svelte';
 	import RingChart from '#lib/components/admin/ring-chart.svelte';
+	import SignupsDialog from '#lib/components/admin/signups-dialog.svelte';
 	import { tabTitle } from '#lib/components/site/site.js';
 	import * as ToggleGroup from '#lib/components/ui/toggle-group/index.js';
 	import * as Tooltip from '#lib/components/ui/tooltip/index.js';
@@ -112,6 +114,27 @@
 	} as const satisfies Record<SignupRange, { legend: string; total: string; title: string }>;
 	const signupWords = $derived(SIGNUP_WORDS[data.range]);
 
+	const DATE = new Intl.DateTimeFormat('en-US', { month: 'short', day: 'numeric', timeZone: 'UTC' });
+	/** The column whose accounts are shown. */
+	let opened = $state(0);
+	let signupsOpen = $state(false);
+	let openedByKeys = $state(false);
+	const openedTitle = $derived.by(() => {
+		const date = DATE.format(new Date(`${signups[opened]?.day}T00:00:00Z`));
+		return data.range === 'month' ? `Sign-ups on ${date}` : `Sign-ups in the week of ${date}`;
+	});
+	const loadOpened = $derived.by(() => {
+		const params = new URLSearchParams({
+			[SIGNUPS_FROM_PARAM]: signups[opened]?.day ?? '',
+			[SIGNUPS_DAYS_PARAM]: String(data.range === 'month' ? 1 : WEEK_DAYS),
+		});
+		return async () => {
+			const response = await fetch(`${SIGNUPS_PATH}?${params}`);
+			if (!response.ok) throw new Error(`The sign-ups answered ${response.status}`);
+			return SignupsSchema.parse(await response.json());
+		};
+	});
+
 	function showRange(range: string) {
 		if (range !== 'month' && range !== 'year') return;
 		const url = new URL(page.url.href);
@@ -209,7 +232,13 @@
 				days={signups}
 				per={data.range === 'month' ? 'day' : 'week'}
 				units={['account', 'accounts']}
+				onopen={(index, byKeys) => {
+					opened = index;
+					openedByKeys = byKeys;
+					signupsOpen = true;
+				}}
 			/>
+			<SignupsDialog bind:open={signupsOpen} title={openedTitle} load={loadOpened} byKeys={openedByKeys} />
 		</div>
 	</section>
 

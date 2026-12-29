@@ -9,7 +9,7 @@
 	import { CaptchaTokens } from '#lib/account/captcha.js';
 	import { accountSession } from '#lib/account/session.svelte.js';
 	import { afterSignIn, providerReturnUrl } from '#lib/account/sign-in.js';
-	import { SignInFlow } from '#lib/account/sign-in-flow.svelte.js';
+	import { SIGNUPS_PAUSED_COPY, SignInFlow } from '#lib/account/sign-in-flow.svelte.js';
 	import {
 		type EnabledMethods,
 		enabledMethods,
@@ -22,6 +22,7 @@
 	import Turnstile from '#lib/components/account/turnstile.svelte';
 	import { SITE_COLUMN, tabTitle } from '#lib/components/site/site.js';
 	import { couldNot } from '#lib/failures.js';
+	import { servedStatus } from '#lib/site-status.js';
 	import { SITE_TITLE, TEXT_LINK } from '#lib/styles/type.js';
 	import { supabase, supabaseConfig } from '#lib/supabase/client.js';
 	import { TURNSTILE_SITE_KEY } from '$app/env/public';
@@ -38,7 +39,16 @@
 	const SEVERAL_ACCOUNTS = /multiple accounts with the same email/i;
 	const SEVERAL_ACCOUNTS_ERROR = `That account’s email address matches more than one ${SITE.name} account. Sign in another way.`;
 
+	/** Supabase's words where an account could not be made, as while new ones are paused. */
+	const NO_NEW_ACCOUNT = /saving new user/i;
+	const pausedHere = servedStatus().signupsPaused;
+
 	const client = supabase();
+	/** As it is now: the page may have been open since before they were paused. */
+	async function signupsPaused(): Promise<boolean> {
+		const { data } = (await client?.rpc('site_status')) ?? {};
+		return (data as { signupsPaused?: boolean } | null | undefined)?.signupsPaused ?? pausedHere;
+	}
 	const config = supabaseConfig();
 	const captcha = TURNSTILE_SITE_KEY ? new CaptchaTokens() : undefined;
 	const flow = client
@@ -46,6 +56,7 @@
 				client,
 				() => providerReturnUrl(page.url),
 				async () => captcha?.take(),
+				signupsPaused,
 			)
 		: undefined;
 	const returnedError = providerError(page.url.searchParams.get(PROVIDER_ERROR_PARAM));
@@ -53,6 +64,7 @@
 
 	function providerError(description: string | null): string | undefined {
 		if (description === null) return undefined;
+		if (pausedHere && NO_NEW_ACCOUNT.test(description)) return SIGNUPS_PAUSED_COPY;
 		return SEVERAL_ACCOUNTS.test(description) ? SEVERAL_ACCOUNTS_ERROR : PROVIDER_ERROR;
 	}
 
@@ -89,7 +101,9 @@
 	<section aria-labelledby="sign-in" class="flex w-full max-w-sm flex-col gap-6">
 		<div class="flex flex-col gap-2">
 			<h1 id="sign-in" class={SITE_TITLE}>Sign in to {SITE.name}</h1>
-			<p class="text-fg-muted">Sign in or create an account to continue.</p>
+			<p class="text-fg-muted">
+				{pausedHere ? 'New accounts are paused right now. If you already have one, you can sign in as usual.' : 'Sign in or create an account to continue.'}
+			</p>
 		</div>
 
 		{#if !flow}

@@ -10,6 +10,14 @@ import { createInitialModeExpression } from 'mode-watcher';
 import sitePicturePath from '../assets/site/preview.jpg';
 import { PUBLIC_PAGE_WORDS, pageTitle, publicPageOf, tabTitle } from '../components/site/site';
 import { SERVED } from '../served-head';
+import {
+	NOTICE_DISMISSED_KEY,
+	NOTICE_META,
+	PAUSED,
+	SIGNUPS_META,
+	type SiteStatus,
+	USUAL_STATUS,
+} from '../site-status';
 import { MODE_OPTIONS } from '../theme/mode-options';
 import { CARD, cardPicture } from '../worlds/cards';
 import { PICTURE_FORMAT } from '../worlds/picture-format';
@@ -182,12 +190,25 @@ function pageSaid(url: URL): Said | undefined {
 	);
 }
 
+/**
+ * Marks a page whose notice this browser has put away, before the body is drawn: a page drawn on
+ * the server shows the notice, and it would go only as the app woke.
+ */
+export const NOTICE_DISMISSED_SCRIPT = `<script>try{if(JSON.parse(localStorage.getItem('${NOTICE_DISMISSED_KEY}'))===document.querySelector('meta[name="${NOTICE_META}"]').content)document.documentElement.dataset.noticeDismissed=''}catch{}</script>`;
+
+/** What holds for the whole site, for the app to read (`site-status.ts`). */
+const statusTags = ({ notice, signupsPaused }: SiteStatus) => [
+	...(notice ? [meta('name', NOTICE_META, notice), NOTICE_DISMISSED_SCRIPT] : []),
+	...(signupsPaused ? [meta('name', SIGNUPS_META, PAUSED)] : []),
+];
+
 const HEAD_END = '</head>';
 const HAS_TITLE = /<title[\s>]/i;
 
 /**
  * The page at `url` with its head written: that of the world it names, its own as a public page,
- * or the site's, what else it asks for (`preloads`), and the script that sets its theme. A title
+ * or the site's, what holds for the whole site, what else it asks for (`preloads`), and the
+ * script that sets its theme. A title
  * is written only where the page drew none itself, as one drawn on the server does.
  */
 export function withHead(
@@ -195,6 +216,7 @@ export function withHead(
 	url: URL,
 	world: NamedWorld | undefined,
 	preloads: readonly string[] = [],
+	status: SiteStatus = USUAL_STATUS,
 ): string {
 	const said = world ? worldSaid(url.origin, world) : pageSaid(url);
 	const title = HAS_TITLE.test(html)
@@ -203,6 +225,7 @@ export function withHead(
 	const tags = [
 		...title,
 		...(said ? ownHead(said) : siteHead(url.origin)),
+		...statusTags(status),
 		...preloads,
 		INITIAL_MODE_SCRIPT,
 	];

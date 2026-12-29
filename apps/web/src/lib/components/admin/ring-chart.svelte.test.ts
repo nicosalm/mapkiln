@@ -28,7 +28,7 @@ describe('a ring chart', () => {
 		expect(document.querySelectorAll('figure svg path')).toHaveLength(3);
 	});
 
-	it('draws a part that is the whole as a full ring', async () => {
+	it('draws a part that is the whole as a full ring, and an empty ring where there is nothing to count', async () => {
 		await render(RingChart, {
 			target: frame(640),
 			props: {
@@ -39,8 +39,30 @@ describe('a ring chart', () => {
 				],
 			},
 		});
-		expect(document.querySelectorAll('figure svg path')).toHaveLength(0);
-		expect(document.querySelectorAll('figure svg circle')).toHaveLength(2);
+		const ring = () => document.querySelectorAll<SVGPathElement>('figure svg path');
+		expect(ring()).toHaveLength(1);
+		expect(ring()[0]?.classList.contains('fill-chart-1')).toBe(true);
+		const whole = ring()[0]?.getAttribute('d');
+		document.body.replaceChildren();
+		const none = PARTS.map((part) => ({ ...part, count: 0 }));
+		await render(RingChart, { target: frame(640), props: { ...props, parts: none } });
+		expect(ring()).toHaveLength(1);
+		expect(ring()[0]?.classList.contains('fill-border')).toBe(true);
+		expect(ring()[0]?.getAttribute('d')).toBe(whole);
+	});
+
+	it('gives each part as much of the ring as its share, and the smallest a pixel', async () => {
+		const parts = [
+			{ label: 'Most', count: 7_500 },
+			{ label: 'A quarter', count: 2_499 },
+			{ label: 'One', count: 1 },
+		];
+		await render(RingChart, { target: frame(640), props: { ...props, parts } });
+		const pixels = [...document.querySelectorAll('figure svg path')].map(
+			(path) => path.getAttribute('d')?.match(/M/g)?.length ?? 0,
+		);
+		expect((pixels[0] ?? 0) / (pixels[1] ?? 1)).toBeCloseTo(3, 0);
+		expect(pixels[2]).toBe(1);
 	});
 
 	it.each(['light', DARK_CLASS])('passes axe in the %s theme', async (theme) => {

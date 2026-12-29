@@ -5,6 +5,10 @@
 export const SIGNUP_RANGES = { month: 30, year: 364 } as const;
 export type SignupRange = keyof typeof SIGNUP_RANGES;
 export const SIGNUP_RANGE_PARAM = 'signups';
+/** Where the accounts behind a column are read, from a day and over how many. */
+export const SIGNUPS_PATH = '/admin/stats/signups';
+export const SIGNUPS_FROM_PARAM = 'from';
+export const SIGNUPS_DAYS_PARAM = 'days';
 
 export function signupRangeOf(asked: string | null): SignupRange {
 	return asked === 'year' ? 'year' : 'month';

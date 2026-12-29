@@ -41,6 +41,14 @@ export const CODE_FORM = {
 	count: 'count',
 	uses: 'uses',
 } as const;
+/** The invite the site's /discord leads to. */
+export const DISCORD_FORM = { invite: 'invite' } as const;
+/** The notice over every page; none where it is left empty. */
+export const NOTICE_FORM = { notice: 'notice' } as const;
+/** Pausing new accounts, or taking them again. */
+export const SIGNUPS_FORM = { paused: 'paused' } as const;
+/** Where staff are told of reports. */
+export const REPORT_EMAIL_FORM = { email: 'email' } as const;
 /** Deleting a batch's codes: the batch, and why. */
 export const DELETE_CODES_FORM = { batch: 'batch', reason: 'reason' } as const;
 /** The batch whose codes the codes page shows. */

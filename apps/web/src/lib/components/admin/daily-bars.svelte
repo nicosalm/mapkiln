@@ -1,11 +1,15 @@
 <!--
-	A count a day, or a week, as columns, such as the admin area's sign-ups (PLAN D49), with a line
+	A count a day, or a week, as columns, such as the admin area's sign-ups (PLAN D49), in pixels
+	that are solid at the count and thin toward the baseline (Nico's pick, 2026-12-29), with a line
 	of the average over the span before each column (a week of days, a month of weeks) and the trend:
-	that span last against the one before it. A column's count and its change from the one before
+	that span last against the one before it. The line is smooth and rimmed in the card's color, so
+	it reads over the pixels, and ends in a dot at the latest. A column's count and its change from the one before
 	show beside the pointer, or for the column the arrow keys have reached, each named with both for
 	screen readers. The panel holding it gives it its visible title; its own caption is read alone.
 -->
 <script lang="ts">
+	import { isFilled, rectPath } from './dither';
+
 	let {
 		title,
 		legend,
@@ -13,6 +17,7 @@
 		days,
 		units,
 		per = 'day',
+		onopen,
 	}: {
 		title: string;
 		/** What a column is, in the legend: "Sign-ups per day". */
@@ -25,6 +30,11 @@
 		units: readonly [string, string];
 		/** What each column counts over. */
 		per?: 'day' | 'week';
+		/**
+		 * Shows what is behind a column, by its place, and whether the keyboard asked; without it a
+		 * column is read and not pressed.
+		 */
+		onopen?: (index: number, byKeys: boolean) => void;
 	} = $props();
 
 	/** How each kind of column is averaged, compared and named. */
@@ -35,10 +45,12 @@
 	const kind = $derived(PER[per]);
 
 	const PLOT_HEIGHT_PX = 160;
-	/** The marks' specs: a column at most 24 px thick, 2 px of surface between, a 4 px rounded end. */
+	/** The marks' specs: a column at most 24 px thick, 2 px of surface between, in pixels of 3 px. */
 	const COLUMN_MAX_PX = 24;
 	const GAP_PX = 2;
-	const CORNER_PX = 4;
+	const PIXEL_PX = 3;
+	/** The share of a column's pixels that are filled at the baseline. */
+	const LEAST_FILLED = 0.25;
 	/** Room left of the plot for the counts its gridlines mark, and their gap from it. */
 	const AXIS_PX = 32;
 	const TICK_GAP_PX = 8;
@@ -51,6 +63,8 @@
 	const DATE = new Intl.DateTimeFormat('en-US', { month: 'short', day: 'numeric', timeZone: 'UTC' });
 	const PERCENT = 100;
 	const LINE_PX = 2;
+	const RIM_PX = 1;
+	const END_RADIUS_PX = 3;
 
 	const total = $derived(days.reduce((sum, day) => sum + day.count, 0));
 	const sumOf = (from: number, to: number) => days.slice(Math.max(0, from), to).reduce((sum, day) => sum + day.count, 0);
@@ -93,16 +107,26 @@
 	});
 	const ticks = $derived(top % 2 === 0 ? [0, top / 2, top] : [0, top]);
 	const slot = $derived(days.length > 0 ? Math.max(0, width - AXIS_PX) / days.length : 0);
-	const column = $derived(Math.max(1, Math.min(COLUMN_MAX_PX, slot - GAP_PX)));
+	/** How many pixels a column is across: whole ones, so every column has the same edges. */
+	const across = $derived(Math.max(1, Math.floor(Math.min(COLUMN_MAX_PX, slot - GAP_PX) / PIXEL_PX)));
+	const column = $derived(across * PIXEL_PX);
 	const yOf = (count: number) => PLOT_HEIGHT_PX - (count / top) * PLOT_HEIGHT_PX;
-	const xOf = (index: number) => AXIS_PX + index * slot + (slot - column) / 2;
+	const xOf = (index: number) => Math.round(AXIS_PX + index * slot + (slot - column) / 2);
 
-	/** A column grown from the baseline, its data end rounded. */
+	/** A column's pixels up from the baseline, under a solid end that stands at the count itself. */
 	function columnPath(index: number, count: number): string {
 		const x = xOf(index);
-		const y = yOf(count);
-		const r = Math.min(CORNER_PX, PLOT_HEIGHT_PX - y, column / 2);
-		return `M${x},${PLOT_HEIGHT_PX}V${y + r}Q${x},${y} ${x + r},${y}H${x + column - r}Q${x + column},${y} ${x + column},${y + r}V${PLOT_HEIGHT_PX}Z`;
+		const heightPx = PLOT_HEIGHT_PX - yOf(count);
+		const rows = Math.max(0, Math.ceil(heightPx / PIXEL_PX) - 1);
+		let path = rectPath(x, yOf(count), column, heightPx - rows * PIXEL_PX);
+		for (let row = 0; row < rows; row += 1) {
+			const share = LEAST_FILLED + (1 - LEAST_FILLED) * (row / rows);
+			for (let at = 0; at < across; at += 1) {
+				if (!isFilled(at, row, share)) continue;
+				path += rectPath(x + at * PIXEL_PX, PLOT_HEIGHT_PX - (row + 1) * PIXEL_PX, PIXEL_PX, PIXEL_PX);
+			}
+		}
+		return path;
 	}
 
 	const axisDate = (day: string) => DATE.format(new Date(`${day}T00:00:00Z`));
@@ -160,11 +184,13 @@
 					<rect x={AXIS_PX + index * slot} y="0" width={slot} height={PLOT_HEIGHT_PX} class="fill-accent" />
 				{/if}
 				{#if day.count > 0}
-					<path d={columnPath(index, day.count)} class="fill-chart-mark" />
+					<path d={columnPath(index, day.count)} class="fill-chart-mark" shape-rendering="crispEdges" />
 				{/if}
 			{/each}
 			{#if averageLine}
+				<polyline points={averageLine} fill="none" class="stroke-surface-raised" stroke-width={LINE_PX + 2 * RIM_PX} stroke-linejoin="round" stroke-linecap="round" />
 				<polyline points={averageLine} fill="none" class="stroke-fg" stroke-width={LINE_PX} stroke-linejoin="round" stroke-linecap="round" />
+				<circle cx={xOf(days.length - 1) + column / 2} cy={yOf(averages.at(-1) ?? 0)} r={END_RADIUS_PX} class="fill-fg stroke-surface-raised" stroke-width={RIM_PX} paint-order="stroke" />
 			{/if}
 		</svg>
 		{#if active !== undefined && days[active]}
@@ -189,13 +215,16 @@
 			onpointerleave={() => (active = undefined)}
 		>
 			{#each days as day, index (day.day)}
-				<!-- A day is a stop for the keyboard to read, and answers no press: it shows no hand. -->
+				<!-- A day is a stop for the keyboard to read. It shows the hand only where a press shows what is behind it. -->
+				{@const opens = onopen !== undefined && day.count > 0}
 				<button
 					bind:this={dayButtons[index]}
 					type="button"
 					tabindex={index === stop ? 0 : -1}
 					aria-label={nameOf(day, index)}
-					class="focus-visible:ring-focus-ring/50 h-full cursor-default rounded-sm outline-none focus-visible:ring-3"
+					aria-haspopup={opens ? 'dialog' : undefined}
+					class={['focus-visible:ring-focus-ring/50 h-full rounded-sm outline-none focus-visible:ring-3', !opens && 'cursor-default']}
+					onclick={(event) => opens && onopen?.(index, event.detail === 0)}
 					style:width="{slot}px"
 					onpointerenter={() => (active = index)}
 					onfocus={() => {
@@ -215,7 +244,7 @@
 		</div>
 	{/if}
 	<div class="text-fg-muted mt-1 flex items-center justify-center gap-4 text-xs" style:padding-left="{AXIS_PX}px" aria-hidden="true">
-		<span class="flex items-center gap-1.5"><span class="bg-chart-mark size-2.5 rounded-sm"></span>{legend}</span>
+		<span class="flex items-center gap-1.5"><span class="bg-chart-mark size-2.5"></span>{legend}</span>
 		<span class="flex items-center gap-1.5"><span class="bg-fg h-0.5 w-3 rounded-full"></span>{kind.average}</span>
 	</div>
 </figure>

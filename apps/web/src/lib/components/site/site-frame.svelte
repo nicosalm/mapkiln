@@ -12,10 +12,12 @@
 	import { onMount, type Snippet } from 'svelte';
 	import { page } from '$app/state';
 	import { accountSession } from '../../account/session.svelte';
+	import { servedStatus } from '../../site-status';
 	import { holdsWorlds, listWorlds } from '../../worlds/world-list';
 	import { NO_START_PAGES, OWN_START_PAGES } from './site';
 	import SiteFooter from './site-footer.svelte';
 	import SiteHeader from './site-header.svelte';
+	import SiteNotice from './site-notice.svelte';
 
 	/** What the page's styles know the frame by (`layout.css`): the window keeps room for its scroll bar under one. */
 	const SITE_FRAME_SLOT = 'site-frame';
@@ -27,6 +29,8 @@
 	}: { family?: 'site' | 'app'; footer?: boolean; children: Snippet } = $props();
 
 	const current = $derived(page.url.pathname);
+	/** The site's notice: from the page's head, or as the admin area's data has it while that is drawn on the server. */
+	const notice = $derived(servedStatus().notice ?? page.data.notice);
 	/** Whether this browser holds any world: as last noted here until its list is read. */
 	let guestWorlds = $state(holdsWorlds());
 	/**
@@ -55,6 +59,7 @@
 </script>
 
 <div class={['bg-surface-sunken flex min-h-full flex-col', family === 'site' && 'font-site']} data-slot={SITE_FRAME_SLOT}>
+	<SiteNotice {notice} />
 	<SiteHeader {start} {current} ownStart={OWN_START_PAGES.includes(current)} />
 	<main class="flex-1">
 		{@render children()}

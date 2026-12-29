@@ -23,6 +23,9 @@ const ERROR_COPY: Record<string, string> = {
 	mfa_challenge_expired: 'That code has expired. Enter the current code from your app.',
 };
 const FALLBACK_COPY = couldNot('sign in');
+/** Where a way of signing in would have made an account, and none is made for now. */
+export const SIGNUPS_PAUSED_COPY =
+	'New accounts are paused right now. If you already have an account, sign in the way you did before.';
 /** A person closing the browser's passkey prompt is not an error worth a message. */
 const CANCELLED_PASSKEY = { name: 'NotAllowedError', code: 'ERROR_CEREMONY_ABORTED' };
 
@@ -47,6 +50,8 @@ export class SignInFlow {
 		private readonly returnUrl: () => string,
 		/** The bot check's next token, when the deployment asks for one. */
 		private readonly captchaToken: () => Promise<string | undefined> = async () => undefined,
+		/** Whether new accounts are paused, asked once a way of signing in has failed. */
+		private readonly signupsPaused: () => Promise<boolean> = async () => false,
 	) {}
 
 	async sendCode(rawEmail: string): Promise<void> {
@@ -121,6 +126,14 @@ export class SignInFlow {
 		this.error = undefined;
 	}
 
+	/** What is said of a failure Supabase does not name: it gives none where an account could not be made. */
+	private async unknownError(
+		method: Parameters<typeof rememberAttempt>[0] | undefined,
+	): Promise<string> {
+		const paused = method !== undefined && (await this.signupsPaused().catch(() => false));
+		return paused ? SIGNUPS_PAUSED_COPY : FALLBACK_COPY;
+	}
+
 	/** Runs a step; `method` is the way of signing in it tries, if it is one. */
 	private async run(
 		method: Parameters<typeof rememberAttempt>[0] | undefined,
@@ -133,7 +146,7 @@ export class SignInFlow {
 			const error = await attempt();
 			if (error) {
 				if (method) forgetAttempt();
-				this.error = (error.code && ERROR_COPY[error.code]) || FALLBACK_COPY;
+				this.error = (error.code && ERROR_COPY[error.code]) || (await this.unknownError(method));
 			}
 		} catch {
 			if (method) forgetAttempt();

@@ -1,7 +1,7 @@
 // The app's own styles: axe judges contrast as the chart is drawn.
 import '../../../routes/layout.css';
 import axe from 'axe-core';
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { page, userEvent } from 'vitest/browser';
 import { render } from 'vitest-browser-svelte';
 import { DARK_CLASS, frame } from '../landing/test-frame';
@@ -36,6 +36,17 @@ describe('a count a day', () => {
 		expect(document.querySelectorAll('figure svg path')).toHaveLength(2);
 	});
 
+	it('stands each column at its count exactly, on the baseline', async () => {
+		await render(DailyBars, { target: frame(640), props });
+		const box = (index: number) =>
+			document.querySelectorAll<SVGPathElement>('figure svg path')[index]?.getBBox();
+		await expect.poll(() => box(0)?.width).toBeGreaterThan(1);
+		// The top gridline marks 5: three of five, and one.
+		expect(box(0)?.height).toBeCloseTo((160 * 3) / 5, 1);
+		expect(box(1)?.height).toBeCloseTo(160 / 5, 1);
+		for (const at of [0, 1]) expect((box(at)?.y ?? 0) + (box(at)?.height ?? 0)).toBeCloseTo(160, 1);
+	});
+
 	it('goes from day to day by the arrow keys, from one stop at the latest', async () => {
 		await render(DailyBars, { target: frame(640), props });
 		const days = page.getByRole('group', { name: 'Sign-ups a day' }).getByRole('button');
@@ -57,6 +68,21 @@ describe('a count a day', () => {
 		await render(DailyBars, { target: frame(640), props });
 		const [day] = document.querySelectorAll<HTMLElement>('figure button');
 		expect(day && getComputedStyle(day).cursor).toBe('default');
+	});
+
+	it('opens a day with any by a press or by Enter, and none without', async () => {
+		const onopen = vi.fn();
+		await render(DailyBars, { target: frame(640), props: { ...props, onopen } });
+		const days = page.getByRole('group', { name: 'Sign-ups a day' }).getByRole('button');
+		await days.nth(0).click();
+		expect(onopen).toHaveBeenLastCalledWith(0, false);
+		(days.nth(2).element() as HTMLElement).focus();
+		await userEvent.keyboard('{Enter}');
+		expect(onopen).toHaveBeenLastCalledWith(2, true);
+		await days.nth(1).click();
+		expect(onopen).toHaveBeenCalledTimes(2);
+		expect(getComputedStyle(days.nth(1).element()).cursor).toBe('default');
+		expect(getComputedStyle(days.nth(0).element()).cursor).toBe('pointer');
 	});
 
 	it('shows a day’s count beside the pointer', async () => {

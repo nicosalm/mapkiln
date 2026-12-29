@@ -1,6 +1,6 @@
 <!--
 	The admin area's tabs (PLAN D43), at the end of its head: accounts, the gallery's flags with how
-	many worlds wait for review, grant codes, stats and the rules, the page open marked.
+	many worlds wait for review, grant codes, stats, the rules and the site's settings, the page open marked.
 -->
 <script lang="ts">
 	import PageTabs from '../site/page-tabs.svelte';
@@ -15,6 +15,7 @@
 		{ href: '/admin/codes', label: 'Codes' },
 		{ href: '/admin/stats', label: 'Stats' },
 		{ href: '/admin/rules', label: 'Rules' },
+		{ href: '/admin/settings', label: 'Settings' },
 	] as const;
 
 	/** An account's own page is one of the accounts. */

@@ -27,11 +27,17 @@ export type AdminAction =
 	| 'codes.view'
 	| 'codes.make'
 	| 'codes.delete'
-	| 'stats.view';
+	| 'stats.view'
+	| 'stats.signups'
+	| 'settings.view'
+	| 'settings.discord'
+	| 'settings.notice'
+	| 'settings.signups'
+	| 'settings.report_email';
 
 export interface AuditEntry {
 	action: AdminAction;
-	targetType: 'query' | 'account' | 'world' | 'stats' | 'flags' | 'codes';
+	targetType: 'query' | 'account' | 'world' | 'stats' | 'flags' | 'codes' | 'settings';
 	targetId: string;
 	reason?: string;
 	metadata?: { [key: string]: Json | undefined };

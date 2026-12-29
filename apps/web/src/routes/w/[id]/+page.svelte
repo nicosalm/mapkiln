@@ -22,6 +22,7 @@
 		tabTitle,
 		WORLDS_PATH,
 	} from '#lib/components/site/site.js';
+	import SiteNotice from '#lib/components/site/site-notice.svelte';
 	import { Button } from '#lib/components/ui/button/index.js';
 	import * as DropdownMenu from '#lib/components/ui/dropdown-menu/index.js';
 	import { Separator } from '#lib/components/ui/separator/index.js';
@@ -675,6 +676,7 @@
 </svelte:head>
 
 <div class="flex h-full flex-col">
+	<SiteNotice wide />
 	<!--
 		The top bar: where the world is and its name, the stages, and what acts on the whole world,
 		in groups: its look, finding and the stage's panel; its history and exports; then who is in

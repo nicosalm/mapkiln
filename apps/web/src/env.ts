@@ -42,7 +42,7 @@ export const variables = defineEnvVars({
 	MODERATION_EMAIL: {
 		schema: optional,
 		description:
-			'Where staff are told of a world’s first flag in the gallery (PLAN D130). Unset, no one is emailed; flags still wait in the admin area.',
+			'Where staff are told of a world’s first flag in the gallery (PLAN D130), until an address is set in the admin area. Unset, no one is emailed; flags still wait in the admin area.',
 	},
 	SUPABASE_SECRET_KEY: {
 		schema: optional,

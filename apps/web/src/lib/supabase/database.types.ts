@@ -422,6 +422,34 @@ export type Database = {
 					},
 				];
 			};
+			site_settings: {
+				Row: {
+					discord_invite: string | null;
+					id: boolean;
+					notice: string | null;
+					signups_paused: boolean;
+					updated_at: string;
+					updated_by: string | null;
+				};
+				ComputedFields: never;
+				Insert: {
+					discord_invite?: string | null;
+					id?: boolean;
+					notice?: string | null;
+					signups_paused?: boolean;
+					updated_at?: string;
+					updated_by?: string | null;
+				};
+				Update: {
+					discord_invite?: string | null;
+					id?: boolean;
+					notice?: string | null;
+					signups_paused?: boolean;
+					updated_at?: string;
+					updated_by?: string | null;
+				};
+				Relationships: [];
+			};
 			takedowns: {
 				Row: {
 					id: string;
@@ -808,9 +836,13 @@ export type Database = {
 				Returns: string[];
 			};
 			admin_mark_suspended: { Args: { p_suspended: boolean; p_user: string }; Returns: undefined };
+			admin_pause_signups: { Args: { p_admin: string; p_paused: boolean }; Returns: undefined };
 			admin_remove_photo: { Args: { p_user: string }; Returns: boolean };
 			admin_reported_accounts: { Args: { p_limit: number; p_offset: number }; Returns: Json };
 			admin_restore_world: { Args: { p_world: string }; Returns: boolean };
+			admin_set_discord_invite: { Args: { p_admin: string; p_invite: string }; Returns: undefined };
+			admin_set_notice: { Args: { p_admin: string; p_notice: string }; Returns: undefined };
+			admin_signups: { Args: { p_days: number; p_from: string; p_limit: number }; Returns: Json };
 			admin_stats: { Args: { p_days: number }; Returns: Json };
 			admin_take_down: {
 				Args: { p_admin: string; p_reason: string; p_world: string };
@@ -831,6 +863,7 @@ export type Database = {
 			create_world: { Args: { p_id: string; p_name: string }; Returns: undefined };
 			delete_my_account: { Args: Record<PropertyKey, never>; Returns: undefined };
 			delete_world: { Args: { p_id: string }; Returns: undefined };
+			discord_invite: { Args: Record<PropertyKey, never>; Returns: string };
 			email_invites: {
 				Args: { p_world_id: string };
 				Returns: {
@@ -999,6 +1032,7 @@ export type Database = {
 			set_thumbnail: { Args: { p_drawn_at_ms: number; p_world_id: string }; Returns: string };
 			set_visibility: { Args: { p_visibility: string; p_world_id: string }; Returns: string };
 			show_photo: { Args: { p_shown: boolean }; Returns: undefined };
+			site_status: { Args: Record<PropertyKey, never>; Returns: Json };
 			sitemap_worlds: {
 				Args: { p_limit: number; p_offset: number };
 				Returns: {

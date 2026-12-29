@@ -1,7 +1,7 @@
 import type { SupabaseClient } from '@supabase/supabase-js';
 import { beforeEach, describe, expect, it, onTestFinished, vi } from 'vitest';
 import { notify } from '../notify';
-import { SignInFlow } from './sign-in-flow.svelte';
+import { SIGNUPS_PAUSED_COPY, SignInFlow } from './sign-in-flow.svelte';
 import { confirmAttempt, lastUsedMethod } from './sign-in-methods';
 
 const RETURN_URL = 'https://mapkiln.test/sign-in?next=%2Fworlds';
@@ -99,6 +99,27 @@ describe('sign-in flow', () => {
 		await flow.sendCode('ada@example.com');
 		expect(flow.error).toBe('Could not sign in. Try again.');
 		expect(flow.busy).toBe(false);
+	});
+
+	it('says new accounts are paused where that is why a code was not sent, and only then', async () => {
+		const failing = (code: string) => ({
+			auth: { signInWithOtp: async () => ({ data: {}, error: { code } }) },
+		});
+		const flowOf = (code: string, paused: boolean) =>
+			new SignInFlow(
+				failing(code) as unknown as ConstructorParameters<typeof SignInFlow>[0],
+				() => RETURN_URL,
+				undefined,
+				async () => paused,
+			);
+		const said = async (code: string, paused: boolean) => {
+			const flow = flowOf(code, paused);
+			await flow.sendCode('new@example.com');
+			return flow.error;
+		};
+		expect(await said('unexpected_failure', true)).toBe(SIGNUPS_PAUSED_COPY);
+		expect(await said('unexpected_failure', false)).toBe('Could not sign in. Try again.');
+		expect(await said('over_email_send_rate_limit', true)).toMatch(/a moment ago/);
 	});
 
 	it('sends a provider back to the page it started on', async () => {

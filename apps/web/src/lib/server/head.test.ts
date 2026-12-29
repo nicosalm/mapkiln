@@ -7,6 +7,7 @@ import {
 	ELLIPSIS,
 	escapeHtml,
 	INITIAL_MODE_SCRIPT,
+	NOTICE_DISMISSED_SCRIPT,
 	SITE_PICTURE,
 	SUMMARY_MAX_LENGTH,
 	summaryOf,
@@ -224,5 +225,18 @@ describe('the head the server writes', () => {
 		expect(summary.endsWith(ELLIPSIS)).toBe(true);
 		expect(long.startsWith(summary.slice(0, -ELLIPSIS.length))).toBe(true);
 		expect(summary.at(-ELLIPSIS.length - 1)).toMatch(/[A-Za-z]/);
+	});
+});
+
+describe('what holds for the whole site', () => {
+	it('is written into the head of every page, made safe, and nothing where all is as usual', () => {
+		const status = { notice: 'Saving is <slow> & "late"', signupsPaused: true };
+		const html = withHead(SHELL, at('/pricing'), undefined, [], status);
+		expect(html).toContain(
+			'<meta name="mapkiln:notice" content="Saving is &lt;slow&gt; &amp; &quot;late&quot;" />',
+		);
+		expect(html).toContain('<meta name="mapkiln:signups" content="paused" />');
+		expect(html.indexOf(NOTICE_DISMISSED_SCRIPT)).toBeGreaterThan(html.indexOf('mapkiln:notice'));
+		expect(withHead(SHELL, at('/pricing'), undefined)).not.toContain('mapkiln:');
 	});
 });
