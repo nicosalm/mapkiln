@@ -30,6 +30,8 @@ export const LISTING_ACCOUNT_DAYS = 3;
 export const VOTING_ACCOUNT_DAYS = 1;
 /** Named and restore versions a world can save in any 24 hours (`private.versions_per_world_per_day()`). */
 export const VERSIONS_PER_WORLD_PER_DAY = 100;
+/** Days after a plan ends before versions past the free plan's are deleted (`private.history_grace_days()`). */
+export const HISTORY_GRACE_DAYS = 30;
 /** Worlds an account may flag in a day (`private.flags_per_day()`). */
 export const FLAGS_PER_DAY = 5;
 
@@ -43,7 +45,7 @@ export function largestPng({ exportPngPx }: Pick<Entitlements, 'exportPngPx'>): 
 
 /** What each tier holds, as the latest `entitlement_config` in the migrations gives it (PLAN D87). */
 export const TIER_ENTITLEMENTS: Record<Tier, Entitlements> = {
-	free: { maxWorlds: 3, maxEditors: 2, historyDays: 7, exportPngPx: 4096, features: [] },
+	free: { maxWorlds: 3, maxEditors: 2, historyDays: 30, exportPngPx: 4096, features: [] },
 	supporter: {
 		maxWorlds: 50,
 		maxEditors: 10,

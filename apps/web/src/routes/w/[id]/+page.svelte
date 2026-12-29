@@ -282,6 +282,8 @@
 	let allowance = $state.raw<ExportAllowance>(EVERYTHING);
 	/** What the plan of someone in another's world allows them, who is not offered what they have. */
 	let ownAllowance = $state.raw<ExportAllowance>();
+	/** How many days the world's versions are kept, by its owner's plan. */
+	let versionsKeptDays = $state<number | null>(null);
 	$effect(() => {
 		const client = cloudContext()?.client;
 		if (current.status !== 'ready' || !client) return;
@@ -294,6 +296,7 @@
 			.then(([read, mine]) => {
 				if (stale) return;
 				allowance = allowanceOf(read);
+				versionsKeptDays = read?.historyDays ?? null;
 				ownAllowance = mine && allowanceOf(mine);
 			})
 			.catch(() => undefined);
@@ -806,6 +809,7 @@
 					versionsShut={historyShut}
 					marks={worldMarks}
 					selfId={accountSession.account?.id}
+					keptDays={versionsKeptDays}
 					onclose={closeSidePanel}
 				/>
 			{/if}

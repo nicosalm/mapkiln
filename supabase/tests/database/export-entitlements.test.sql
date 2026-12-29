@@ -20,7 +20,7 @@ values (current_setting('t.editor')::uuid, 'grant', 'supporter', 'their own', cu
 select tests.act_as_anon();
 select is(
   public.free_entitlements(),
-  '{"maxWorlds": 3, "maxEditors": 2, "historyDays": 7, "exportPngPx": 4096, "features": []}'::jsonb,
+  '{"maxWorlds": 3, "maxEditors": 2, "historyDays": 30, "exportPngPx": 4096, "features": []}'::jsonb,
   'anyone reads the free tier''s entitlements'
 );
 select throws_ok(

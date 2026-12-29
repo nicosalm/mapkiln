@@ -5,7 +5,7 @@
 	this browser last read it, so the mark stands from the first frame (D124).
 -->
 <script lang="ts">
-	import { TIER_ENTITLEMENTS } from '#lib/account/limits.js';
+	import { HISTORY_GRACE_DAYS, TIER_ENTITLEMENTS } from '#lib/account/limits.js';
 	import { keptTier, readTier, TIER_LABELS, type Tier } from '#lib/account/plan.js';
 	import { accountSession } from '#lib/account/session.svelte.js';
 	import { SIGN_IN_PATH } from '#lib/account/sign-in.js';
@@ -40,7 +40,7 @@
 		},
 		{
 			q: 'What happens if I cancel?',
-			a: `You keep Supporter until the end of your billing period, and then you move to the free plan. You keep all of your worlds and can still edit them. The free plan’s limits apply to new worlds and new editors, and you can view the last ${TIER_ENTITLEMENTS.free.historyDays} days of history.`,
+			a: `You keep Supporter until the end of your billing period, and then you move to the free plan. You keep all of your worlds and can still edit them. The free plan’s limits apply only to new worlds and new editors. Versions older than ${TIER_ENTITLEMENTS.free.historyDays} days are deleted ${HISTORY_GRACE_DAYS} days after your plan ends.`,
 		},
 		{
 			q: 'Do collaborators need to pay?',

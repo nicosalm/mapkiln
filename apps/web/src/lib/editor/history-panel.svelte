@@ -26,6 +26,7 @@
 		versionsShut,
 		marks,
 		selfId,
+		keptDays,
 		onclose,
 	}: {
 		editor: Editor;
@@ -36,6 +37,8 @@
 		marks?: WorldMarks;
 		/** The person's own account, where they have one. */
 		selfId?: string;
+		/** How many days the world's plan keeps versions; none where it keeps them all. */
+		keptDays?: number | null;
 		onclose: () => void;
 	} = $props();
 
@@ -141,7 +144,7 @@
 			{/if}
 		</section>
 		{#if client}
-			<VersionHistory world={editor.world} {client} {marks} {selfId} />
+			<VersionHistory world={editor.world} {client} {marks} {selfId} {keptDays} />
 		{:else if versionsShut}
 			<section aria-labelledby="versions-shut" class="flex flex-col gap-3">
 				<h3 id="versions-shut" class={GROUP_HEADING}>Versions</h3>

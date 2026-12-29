@@ -40,6 +40,12 @@ function connection() {
 	return room;
 }
 
+/** Someone else comes into the world. */
+function join(room: RoomConnection, id = 7) {
+	room.awareness.states.set(id, { user: { id: `u${id}`, name: 'Bo' } });
+	room.awareness.emit('change', [{ added: [id], updated: [], removed: [] }, 'remote']);
+}
+
 const setHidden = (value: boolean) => {
 	hidden = value;
 	document.dispatchEvent(new Event('visibilitychange'));
@@ -71,6 +77,7 @@ describe('room connection', () => {
 
 	it('updates the person’s name at once and keeps their pointer where it was', () => {
 		const room = connection();
+		join(room);
 		room.point({ x: 3, y: 4 });
 		room.rename('Ada Lane');
 		expect(room.awareness.getLocalState()).toEqual({
@@ -82,6 +89,7 @@ describe('room connection', () => {
 
 	it('sends a moving pointer at most every few frames, and always where it came to rest', async () => {
 		const room = connection();
+		join(room);
 		const sent: Presence['pointer'][] = [];
 		room.awareness.on('change', () =>
 			sent.push((room.awareness.getLocalState() as Presence | null)?.pointer),
@@ -99,8 +107,41 @@ describe('room connection', () => {
 		room.destroy();
 	});
 
+	it('sends no pointer while no one else is there, and where it is to whoever comes', async () => {
+		const room = connection();
+		const state = () => room.awareness.getLocalState() as Presence;
+		let sent = 0;
+		room.awareness.on('update', (_: unknown, origin: unknown) => {
+			if (origin === 'local') sent += 1;
+		});
+		for (let x = 0; x < 10; x += 1) {
+			room.point({ x, y: 0 });
+			await vi.advanceTimersByTimeAsync(POINTER_SEND_MS);
+		}
+		expect(sent).toBe(0);
+		join(room);
+		expect(state().pointer).toEqual({ x: 9, y: 0 });
+		room.destroy();
+	});
+
+	// Regression: a room that had slept forgot who was in it, and someone alone there whose pointer
+	// had not moved since told it nothing, so whoever came next saw no one.
+	it('shows itself again to whoever comes, though its pointer is where it was', () => {
+		const room = connection();
+		let sent = 0;
+		room.awareness.on('update', (_: unknown, origin: unknown) => {
+			if (origin === 'local') sent += 1;
+		});
+		join(room);
+		expect(sent).toBe(1);
+		join(room, 8);
+		expect(sent).toBe(2);
+		room.destroy();
+	});
+
 	it('tells what is held at the pointer’s pace, and that it is let go at once', async () => {
 		const room = connection();
+		join(room);
 		const state = () => room.awareness.getLocalState() as Presence;
 		room.point({ x: 1, y: 1 });
 		room.hold({ id: 'e_host', x: 1, y: 2 });
@@ -121,6 +162,7 @@ describe('room connection', () => {
 
 	it('tells what the keyboard carries, with no pointer over the map', () => {
 		const room = connection();
+		join(room);
 		room.hold({ id: 'e_host', x: 5, y: 2 });
 		expect(room.awareness.getLocalState()).toMatchObject({ holding: { id: 'e_host', x: 5, y: 2 } });
 		room.destroy();

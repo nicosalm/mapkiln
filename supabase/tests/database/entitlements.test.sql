@@ -12,7 +12,7 @@ select set_config('t.admin', gen_random_uuid()::text, true);
 select tests.act_as(current_setting('t.ada')::uuid);
 select is(
   public.my_entitlements(),
-  '{"maxWorlds": 3, "maxEditors": 2, "historyDays": 7, "exportPngPx": 4096, "features": []}'::jsonb,
+  '{"maxWorlds": 3, "maxEditors": 2, "historyDays": 30, "exportPngPx": 4096, "features": []}'::jsonb,
   'an account holds the free tier''s entitlements'
 );
 

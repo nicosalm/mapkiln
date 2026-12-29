@@ -30,12 +30,15 @@
 		client,
 		marks,
 		selfId,
+		keptDays = null,
 	}: {
 		world: OpenWorld;
 		client: Supabase;
 		marks?: WorldMarks;
 		/** The person's own account: a version kept before their own edits says so. */
 		selfId?: string;
+		/** How many days the world's plan keeps versions; none where it keeps them all. */
+		keptDays?: number | null;
 	} = $props();
 
 	/** The world as it stands, chosen until a version is: there is nothing to restore then. */
@@ -143,6 +146,7 @@
 	<div class="flex flex-col gap-1">
 		<h3 id="versions" class={GROUP_HEADING}>Versions</h3>
 		<p class="text-fg-muted text-xs">A version is saved each day before each person’s first edit.</p>
+		{#if keptDays !== null}<p class="text-fg-muted text-xs">Versions are kept for {keptDays} days.</p>{/if}
 	</div>
 		{#if naming}
 			<form class="flex flex-col gap-2" onsubmit={save}>

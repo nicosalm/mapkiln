@@ -76,11 +76,13 @@ async function shown(
 		atLimit = false,
 		failWith,
 		selfId,
+		keptDays,
 		rows = [],
 	}: {
 		atLimit?: boolean;
 		failWith?: Error;
 		selfId?: string;
+		keptDays?: number | null;
 		/** More versions the world has, older than the two every test lists. */
 		rows?: Record<string, unknown>[];
 	} = {},
@@ -117,7 +119,7 @@ async function shown(
 		target,
 		props: {
 			component: VersionHistory,
-			props: { world, client: { rpc } as unknown as SupabaseClient, marks, selfId },
+			props: { world, client: { rpc } as unknown as SupabaseClient, marks, selfId, keptDays },
 		},
 	});
 	const versions = page.getByRole('list', { name: 'Versions' });
@@ -126,6 +128,16 @@ async function shown(
 }
 
 describe('version history', () => {
+	it('says how long versions are kept where the plan keeps them for a time', async () => {
+		await shown(undefined, { keptDays: 30 });
+		await expect.element(page.getByText('Versions are kept for 30 days.')).toBeVisible();
+	});
+
+	it('says nothing of it where the plan keeps them all', async () => {
+		await shown(undefined, { keptDays: null });
+		expect(page.getByText(/are kept for/).elements()).toHaveLength(0);
+	});
+
 	it('names a version kept before someone’s edits for them, and says your own are yours', async () => {
 		const at = Date.now();
 		const keptBefore = (id: string, by: string, name: string, hoursAgo: number) => ({

@@ -8,6 +8,7 @@ import {
 	DISPLAY_NAME_MAX_LENGTH,
 	FLAG_NOTE_MAX_LENGTH,
 	FLAGS_PER_DAY,
+	HISTORY_GRACE_DAYS,
 	LISTING_ACCOUNT_DAYS,
 	NAME_CHANGES_PER_DAY,
 	NEW_WORLDS_PER_HOUR,
@@ -54,6 +55,10 @@ it('holds names and descriptions to the lengths Postgres holds them to', () => {
 
 it('says the trash keeps a world as long as Postgres keeps it', () => {
 	expect(sqlLimit('trash_days')).toBe(TRASH_DAYS);
+});
+
+it('says how long versions stay after a plan ends as Postgres keeps them', () => {
+	expect(sqlLimit('history_grace_days')).toBe(HISTORY_GRACE_DAYS);
 });
 
 it('asks for no more of an admin list at once than Postgres gives', () => {

@@ -97,7 +97,8 @@ export class RoomConnection {
 
 	/**
 	 * Where this person's pointer is over the map, in world meters, or undefined once it leaves
-	 * it. Sent at most every `POINTER_SEND_MS`, the last position always.
+	 * it. Sent at most every `POINTER_SEND_MS`, the last position always, and only while someone
+	 * else is in the world to see it: alone, a moving pointer would keep the room awake for no one.
 	 */
 	point(pointer: Presence['pointer']): void {
 		this.nextPointer = pointer;
@@ -135,14 +136,25 @@ export class RoomConnection {
 		this.awareness.setLocalState({ ...current, user: { ...current.user, name } });
 	}
 
+	/** Whether anyone else is in the world. */
+	private get accompanied(): boolean {
+		return [...this.awareness.getStates().keys()].some((id) => id !== this.awareness.clientID);
+	}
+
 	private sendPresence(): void {
 		this.unsent = false;
 		const current = this.awareness.getLocalState() as Presence | null;
-		if (!current) return;
+		if (!current || !this.accompanied) return;
 		const { nextPointer: pointer, holding } = this;
 		if (samePoint(pointer, current.pointer) && sameHolding(holding, current.holding)) return;
+		this.show(current.user);
+	}
+
+	/** Tells the room who this person is, and where their pointer and what they hold are now. */
+	private show(user: Presence['user']): void {
+		const { nextPointer: pointer, holding } = this;
 		this.awareness.setLocalState({
-			user: current.user,
+			user,
 			...(pointer ? { pointer } : {}),
 			...(holding ? { holding } : {}),
 		} satisfies Presence);
@@ -189,6 +201,10 @@ export class RoomConnection {
 			if (id !== this.awareness.clientID && isPresence(state)) others.set(id, readable(state));
 		}
 		this.others = others;
+		// Whoever has just come is shown this person again, changed or not: a room that has slept
+		// has forgotten who is in it, and nothing was sent while there was no one to see it.
+		const current = this.awareness.getLocalState() as Presence | null;
+		if (current && added.some((id) => id !== this.awareness.clientID)) this.show(current.user);
 	};
 }
 

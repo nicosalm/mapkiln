@@ -13,7 +13,7 @@ describe('what Supporter adds', () => {
 			'Editors per world': '10',
 			'PNG export': 'Up to 8K',
 			'SVG export': 'Yes',
-			History: 'Unlimited',
+			'Version history': 'Unlimited',
 			'Commercial use': 'Yes',
 		});
 	});

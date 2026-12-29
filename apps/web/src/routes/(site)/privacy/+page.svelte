@@ -6,7 +6,7 @@
 -->
 <script lang="ts">
 	import { SITE } from '@map/shared';
-	import { TRASH_DAYS } from '#lib/account/limits.js';
+	import { TIER_ENTITLEMENTS, TRASH_DAYS } from '#lib/account/limits.js';
 	import PolicyPage from '#lib/components/site/policy-page.svelte';
 	import PolicySection from '#lib/components/site/policy-section.svelte';
 	import { PUBLIC_PAGE_WORDS, pageTitle, SUPPORT_HREF } from '#lib/components/site/site.js';
@@ -117,7 +117,8 @@
 	<PolicySection id="keeping" title="Retention">
 		<p>
 			Your account and worlds are kept while the account exists. A world in the trash is deleted after {TRASH_DAYS} days,
-			and deleting your account deletes your worlds and profile. Deleted data leaves backups within
+			and deleting your account deletes your worlds and profile. On the free plan, versions of a world are deleted after
+			{TIER_ENTITLEMENTS.free.historyDays} days, except the newest. Deleted data leaves backups within
 			30 days. Error reports are deleted after 90 days. Records of staff actions, copyright complaints and payments are kept
 			as long as needed for legal purposes.
 		</p>

@@ -746,7 +746,7 @@ create table world_versions (            -- version history; each state in R2 at
   name text,                              -- a version kept by name has one, and only it
   doc_bytes int not null, schema_version int not null,
   created_by uuid references profiles on delete set null,
-  created_at timestamptz not null default now()   -- history past the owner's tier is hidden by date, never deleted (PLAN D99)
+  created_at timestamptz not null default now()   -- deleted past the owner's plan's days, but for a world's newest (PLAN D87, D99)
 );
 ```
 

@@ -1,7 +1,7 @@
 // The realtime Worker: routes a world's WebSocket to its room. Credentials arrive inside the
 // socket, in the client's first message, so the only thing read from the request is which world.
 
-import { purgeBlobs, purgePhotos } from './blobs';
+import { type ExpiredVersion, purgeBlobs, purgePhotos, purgeVersions } from './blobs';
 import { reporting } from './error-reports';
 import { healthAnswer } from './health';
 import { HttpStatus, REFRESH_SECRET_HEADER } from './http';
@@ -16,6 +16,7 @@ const REFRESH_PATH = new RegExp(`^/world/${UUID}/refresh$`);
 const PURGE_PATH = new RegExp(`^/world/${UUID}/purge$`);
 const CARD_PATH = new RegExp(`^/world/${UUID}/card$`);
 const PHOTOS_PATH = new RegExp(`^/account/${UUID}/photos$`);
+const VERSIONS_PATH = new RegExp(`^/versions/purge/${UUID}$`);
 const HEALTH_PATH = '/health';
 
 export default {
@@ -36,6 +37,7 @@ async function answer(request: Request, env: Env): Promise<Response> {
 	}
 	const photosOf = PHOTOS_PATH.exec(path)?.[1];
 	if (photosOf) return purgePhotosFromPostgres(request, env, photosOf);
+	if (VERSIONS_PATH.test(path)) return purgeVersionsFromPostgres(request, env);
 	const carded = CARD_PATH.exec(path)?.[1];
 	if (carded) return drawFromPostgres(request, env, carded);
 	const worldId = ROOM_PATH.exec(path)?.[1];
@@ -110,6 +112,27 @@ async function purgePhotosFromPostgres(
 	}
 	await purgePhotos(env.BLOBS, accountId, keep);
 	return new Response(null, { status: HttpStatus.noContent });
+}
+
+/** Deletes the states of versions Postgres no longer lists, up to a batch at a time (PLAN D87). */
+async function purgeVersionsFromPostgres(request: Request, env: Env): Promise<Response> {
+	if (!isFromPostgres(request, env)) {
+		return new Response('Not found', { status: HttpStatus.notFound });
+	}
+	const body = (await request.json().catch(() => undefined)) as { versions?: unknown } | undefined;
+	if (!Array.isArray(body?.versions) || !body.versions.every(isExpiredVersion)) {
+		return new Response(null, { status: HttpStatus.unprocessable });
+	}
+	await purgeVersions(env.BLOBS, body.versions);
+	return new Response(null, { status: HttpStatus.noContent });
+}
+
+const WHOLE_UUID = new RegExp(`^${UUID}$`);
+const isUuid = (value: unknown) => typeof value === 'string' && WHOLE_UUID.test(value);
+
+function isExpiredVersion(value: unknown): value is ExpiredVersion {
+	const { world, version } = (value ?? {}) as Partial<ExpiredVersion>;
+	return isUuid(world) && isUuid(version);
 }
 
 /**

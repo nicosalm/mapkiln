@@ -26,7 +26,7 @@ export const PLAN_ROWS: readonly PlanRow[] = [
 	},
 	{ feature: 'SVG export', value: (held) => (has(held, 'exportSvg') ? 'Yes' : 'No') },
 	{
-		feature: 'History',
+		feature: 'Version history',
 		value: (held) => (held.historyDays === null ? UNLIMITED : `${held.historyDays} days`),
 	},
 	{ feature: 'Commercial use', value: (held) => (has(held, 'commercialUse') ? 'Yes' : 'No') },

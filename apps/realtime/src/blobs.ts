@@ -1,6 +1,6 @@
 // Everything a deleted world kept in R2 goes with it (PLAN D38), and an account keeps one photo
 // (PLAN D54).
-import { accountPhotoPrefix, worldBlobPrefixes } from '@map/sync';
+import { accountPhotoPrefix, versionObject, worldBlobPrefixes } from '@map/sync';
 
 export async function purgeBlobs(blobs: R2Bucket, worldId: string): Promise<void> {
 	for (const prefix of worldBlobPrefixes(worldId)) {
@@ -11,6 +11,19 @@ export async function purgeBlobs(blobs: R2Bucket, worldId: string): Promise<void
 			cursor = listed.truncated ? listed.cursor : undefined;
 		} while (cursor);
 	}
+}
+
+/** A version whose row Postgres has deleted, its plan keeping it no longer. */
+export interface ExpiredVersion {
+	world: string;
+	version: string;
+}
+
+export async function purgeVersions(
+	blobs: R2Bucket,
+	versions: readonly ExpiredVersion[],
+): Promise<void> {
+	await blobs.delete(versions.map(({ world, version }) => versionObject(world, version)));
 }
 
 /** Deletes every photo of an account's but the one it shows, if any: all of them once it is gone. */

@@ -683,6 +683,7 @@ export type Database = {
 					id: string;
 					listed_at: string | null;
 					name: string;
+					owner_changed_at: string | null;
 					owner_id: string;
 					public_token: string | null;
 					takedown_reason: string | null;
@@ -703,6 +704,7 @@ export type Database = {
 					id: string;
 					listed_at?: string | null;
 					name: string;
+					owner_changed_at?: string | null;
 					owner_id: string;
 					public_token?: string | null;
 					takedown_reason?: string | null;
@@ -722,6 +724,7 @@ export type Database = {
 					id?: string;
 					listed_at?: string | null;
 					name?: string;
+					owner_changed_at?: string | null;
 					owner_id?: string;
 					public_token?: string | null;
 					takedown_reason?: string | null;
