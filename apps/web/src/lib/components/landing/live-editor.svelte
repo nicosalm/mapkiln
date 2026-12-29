@@ -1,6 +1,7 @@
 <!--
-	The editor as the landing page holds it (PLAN D94): the landing page's world, with the Terrain
-	stage's brushes and the zoom, and nothing that names, places, styles, resizes or exports. The
+	The editor as the landing page holds it (PLAN D136): the landing page's world, with the tools
+	that shape land, settle it, join it by roads and divide it into realms, and the zoom. It has no
+	Details, styles, world size or export, and nothing shown there leads to them. The
 	wheel scrolls the page until the visitor presses on the editor, and then zooms the map, as the
 	editor's keys are theirs, until they press elsewhere. Loaded on its own, after the page has drawn.
 -->
@@ -8,17 +9,15 @@
 	import { onMount } from 'svelte';
 	import { tinykeys } from 'tinykeys';
 	import LoadingBar from '#lib/components/loading-bar.svelte';
-	import EditorToolbar from '#lib/editor/editor-toolbar.svelte';
 	import { isControl, keepsKey } from '#lib/editor/key-guards.js';
 	import MapCanvas from '#lib/editor/map-canvas.svelte';
 	import { AREA_OPTION_KEYS, PLAIN_ZOOM_KEYS, SHORTCUTS } from '#lib/editor/shortcuts.js';
 	import ToolOptions from '#lib/editor/tool-options.svelte';
 	import { toolById } from '#lib/editor/tools.js';
-	import ZoomControls from '#lib/editor/zoom-controls.svelte';
 	import { lookAtDemo } from '#lib/worlds/demo.js';
 	import { demoEditor } from './demo-editor.svelte.js';
+	import LandingControls from './landing-controls.svelte';
 	import { LANDING_TOOLS, LATITUDE_SETTING } from './landing-editor.js';
-	import LatitudeChoice from './latitude-choice.svelte';
 
 	/** `ondrawn`: the editor has drawn its first map, and stands in for the still. */
 	let { ondrawn }: { ondrawn?: () => void } = $props();
@@ -27,6 +26,8 @@
 	const UPDATING = { label: 'Updating the map', done: 'Map updated' };
 	const editor = demoEditor();
 	let root: HTMLDivElement;
+	let canvas = $state<MapCanvas>();
+	let sidePx = $state(0);
 	/** Whether the visitor's last press on the page was on the editor. */
 	let engaged = $state(false);
 	let spaceHeld = $state(false);
@@ -89,6 +90,9 @@
 				...Object.fromEntries(PLAIN_ZOOM_KEYS.in.map((key) => [key, run(() => editor.zoomIn(), held)])),
 				...Object.fromEntries(PLAIN_ZOOM_KEYS.out.map((key) => [key, run(() => editor.zoomOut(), held)])),
 				[SHORTCUTS.fit]: run(() => editor.fitWorld()),
+				Escape: run(() => {
+					if (!canvas?.cancelStroke()) editor.escape();
+				}),
 			},
 			{ ignore: (event) => event.isComposing },
 		);
@@ -107,11 +111,9 @@
 
 <div bind:this={root} class="absolute inset-0">
 	<div class={['absolute inset-0', !shown && 'invisible']}>
-		<MapCanvas {editor} {spaceHeld} embedded wheelZooms={engaged} onopened={show} />
+		<MapCanvas bind:this={canvas} {editor} {spaceHeld} takenPx={sidePx} embedded wheelZooms={engaged} onopened={show} />
 	</div>
-	<EditorToolbar {editor} only={LANDING_TOOLS} />
 	<ToolOptions {editor} />
-	<ZoomControls {editor} grid={false} />
+	<LandingControls {editor} {latitude} onlatitude={(degrees) => editor.setSetting(LATITUDE_SETTING, degrees)} bind:sidePx />
 	<LoadingBar since={editor.scene ? editor.waitingSince : undefined} label={UPDATING.label} done={UPDATING.done} readoutAt="bottom" />
-	<LatitudeChoice {latitude} onchoose={(degrees) => editor.setSetting(LATITUDE_SETTING, degrees)} />
 </div>

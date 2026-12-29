@@ -303,6 +303,11 @@ export function toolById(id: ToolId): ToolDef {
 	return tool;
 }
 
+/** Whether a world's content pack has anything for a tool: one the pack names is left out where it names nothing. */
+export function inPack(tool: ToolDef, content?: ContentPack): boolean {
+	return !content || !tool.named || tool.named(content) !== undefined;
+}
+
 /**
  * The tools a stage shows: its own, then those at hand in every stage. Given a world's content
  * pack, only those the pack has anything for: a tool a pack would name, and names nothing for,
@@ -310,16 +315,26 @@ export function toolById(id: ToolId): ToolDef {
  */
 export function toolsOf(stage: StageId, content?: ContentPack): ToolDef[] {
 	return TOOLS.filter(
-		(tool) =>
-			(!tool.stages || tool.stages.includes(stage)) &&
-			(!content || !tool.named || tool.named(content) !== undefined),
+		(tool) => (!tool.stages || tool.stages.includes(stage)) && inPack(tool, content),
 	);
+}
+
+/** Tools of more than one stage as they stand in a toolbar: a run of each stage's, in the order they come. */
+export function stageRuns(tools: readonly ToolDef[]): ToolDef[][] {
+	return runsBy(tools, ({ stages }) => stages?.[0]);
 }
 
 /** Tools as they stand in the toolbar: a run of each group that has any, in the order they come. */
 export function toolRuns(tools: readonly ToolDef[]): ToolDef[][] {
-	const runs = new Map<ToolGroup, ToolDef[]>();
-	for (const tool of tools) runs.set(tool.group, [...(runs.get(tool.group) ?? []), tool]);
+	return runsBy(tools, ({ group }) => group);
+}
+
+function runsBy(tools: readonly ToolDef[], keyOf: (tool: ToolDef) => unknown): ToolDef[][] {
+	const runs = new Map<unknown, ToolDef[]>();
+	for (const tool of tools) {
+		const key = keyOf(tool);
+		runs.set(key, [...(runs.get(key) ?? []), tool]);
+	}
 	return [...runs.values()];
 }
 

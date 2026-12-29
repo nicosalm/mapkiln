@@ -14,16 +14,24 @@
 	import { Input } from '#lib/components/ui/input/index.js';
 	import * as ToggleGroup from '#lib/components/ui/toggle-group/index.js';
 	import { FLOAT_CARD } from '#lib/styles/surfaces.js';
-	import { POINT_TAG_GAP_PX } from './config';
+	import { NAME_BAR_GAP_PX, POINT_TAG_GAP_PX } from './config';
 	import type { Editor } from './editor.svelte';
 	import { capitalized, nounOf } from './names';
-	import { worldToScreen } from './view';
+	import { centeredAcross, clearOf, worldToScreen } from './view';
 
-	let { editor }: { editor: Editor } = $props();
+	let {
+		editor,
+		takenPx = 0,
+	}: {
+		editor: Editor;
+		/** How much of the canvas's right side a page's own cards take. */
+		takenPx?: number;
+	} = $props();
 
 	let field = $state<HTMLFieldSetElement>();
 	let input = $state<HTMLInputElement | null>(null);
 	let text = $state('');
+	let widthPx = $state(0);
 
 	const naming = $derived(editor.naming);
 	const renamed = $derived(naming && 'entityId' in naming ? editor.entity(naming.entityId) : undefined);
@@ -67,6 +75,22 @@
 			? undefined
 			: editor.namingBesideM * editor.pixelsPerMeter + POINT_TAG_GAP_PX,
 	);
+	/**
+	 * Where the field starts. By the canvas's side it keeps wholly in view: a mark's new name is
+	 * typed on the mark's other side, and any other as near its middle as there is room. What is out
+	 * of view takes its field with it.
+	 */
+	const left = $derived.by(() => {
+		if (!at) return 0;
+		const clear = clearOf(editor.viewport);
+		const inView = at.x >= 0 && at.x <= clear.widthPx;
+		const room = { ...clear, widthPx: clear.widthPx - takenPx };
+		if (beside === undefined) {
+			return inView ? centeredAcross(at.x, widthPx, NAME_BAR_GAP_PX, room) : at.x - widthPx / 2;
+		}
+		const fits = at.x + beside + widthPx + NAME_BAR_GAP_PX <= room.widthPx;
+		return fits || !inView ? at.x + beside : at.x - beside - widthPx;
+	});
 	/**
 	 * What the typing is for: another thing, or another set of things found, starts it afresh.
 	 * Ground that waits for its name is one thing to name, however many strokes join it: it is
@@ -125,9 +149,10 @@
 		data-name-field
 		class={[
 			'absolute z-20 flex min-w-0 -translate-y-1/2 flex-col gap-1',
-			beside === undefined ? '-translate-x-1/2 items-center' : 'items-start',
+			beside === undefined ? 'items-center' : 'items-start',
 		]}
-		style:left="{at.x + (beside ?? 0)}px"
+		style:left="{left}px"
+		bind:offsetWidth={widthPx}
 		style:top="{at.y}px"
 		onfocusout={onFocusOut}
 	>

@@ -166,7 +166,7 @@
 	<title>{pageTitle(HOME_PATH)}</title>
 </svelte:head>
 
-<SiteBand tone="raised" dots class="grid items-center gap-10 py-12 sm:py-16 lg:grid-cols-[minmax(0,5fr)_minmax(0,7fr)] lg:gap-14">
+<SiteBand tone="raised" dots class="grid items-center gap-10 py-12 sm:py-16 lg:grid-cols-[minmax(0,5fr)_minmax(0,8fr)] xl:grid-cols-[minmax(0,5fr)_minmax(0,7fr)] xl:gap-14">
 	<div class="flex flex-col gap-5">
 		<h1 class={SITE_HERO}>{SITE.tagline}</h1>
 		<!-- The summary is also the search result and the link preview, so the sentence after it stays on this page. -->

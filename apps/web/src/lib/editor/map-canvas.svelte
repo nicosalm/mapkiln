@@ -57,6 +57,7 @@
 		editor,
 		spaceHeld,
 		embedded = false,
+		takenPx = 0,
 		wheelZooms = !embedded,
 		onopened,
 	}: {
@@ -64,6 +65,8 @@
 		spaceHeld: boolean;
 		/** Set in a page that scrolls (the landing page's, PLAN D94): the world's edges hold. */
 		embedded?: boolean;
+		/** How much of the canvas's right side the page's own cards take: a name is typed clear of it. */
+		takenPx?: number;
 		/**
 		 * Whether the wheel zooms the map. Where it does not, it scrolls the page, and the map
 		 * zooms only with Ctrl or Command, as a pinch does.
@@ -1221,7 +1224,7 @@
 			</svg>
 		</div>
 	{/if}
-	<PointCue {editor} />
+	<PointCue {editor} details={!embedded} />
 	{#if !embedded}<TappedThing {editor} at={tapped} />{/if}
 	{#if keyPointer}
 		<div
@@ -1240,7 +1243,7 @@
 			</div>
 		</div>
 	{/if}
-	<NameField {editor} />
+	<NameField {editor} {takenPx} />
 	{#if !embedded}<EdgeHandles {editor} />{/if}
 	<ReachHandle {editor} />
 	<BendHandles {editor} />

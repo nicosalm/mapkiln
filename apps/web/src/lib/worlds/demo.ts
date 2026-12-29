@@ -1,29 +1,16 @@
-// The world the landing page's editor opens (PLAN D94): a starter continent from a fixed seed,
-// with Nico's edits painted over it, kept in memory only. Nothing is written to this browser until the person takes it to the
-// editor, and then it is kept as any new world is.
-import {
-	createSession,
-	createWorldDoc,
-	paintStroke,
-	readMeta,
-	resizePeak,
-	shapePeak,
-} from '@map/doc';
+// The world the landing page's editor opens (PLAN D136): Small Island, a finished world to add to,
+// kept in memory only. Nothing is written to this browser until the person takes it to the
+// editor, and then it is kept as any new world is. It is a world file, so it is made in the
+// editor and exported as any world is; the one shipped is signed by no account.
+import { createSession, importWorldFile, migrate, readMeta } from '@map/doc';
 import * as Y from 'yjs';
 import { accountSession } from '../account/session.svelte';
+import island from '../assets/landing/demo.world?url&inline';
 import { worldBounds } from '../editor/derive-input';
 import type { View } from '../editor/view';
 import { rememberView } from '../editor/view-memory';
-import { DEMO_PEAKS, DEMO_STROKES } from './demo-edits';
-import { DEMO_SEED, DEMO_VIEW } from './demo-opening';
-import {
-	DEFAULT_WORLD_NAME,
-	guestId,
-	NEW_WORLD_INIT,
-	type OpenWorld,
-	paintStarter,
-	registerWorld,
-} from './worlds';
+import { DEMO_VIEW } from './demo-opening';
+import { DEFAULT_WORLD_NAME, guestId, type OpenWorld, registerWorld } from './worlds';
 
 /** The engine's name for the landing page's world while it is open there; never a world's id. */
 export const DEMO_WORLD_ID = 'landing-demo';
@@ -35,28 +22,15 @@ export const DEMO_WORLD_ID = 'landing-demo';
 let kept: OpenWorld | undefined;
 let lookedAt: View = DEMO_VIEW;
 
-/** Paints the landing page's edits over its starter continent, before anyone has the world to undo them. */
-export function paintDemoEdits(doc: Y.Doc, author: string, now: number): void {
-	const session = createSession(doc, author);
-	DEMO_STROKES.forEach((stroke, index) => {
-		paintStroke(session, {
-			...stroke,
-			shape: stroke.shape.map((ring) => Float64Array.from(ring)),
-			id: `demo_${index + 1}`,
-			now,
-		});
-	});
-	for (const peak of DEMO_PEAKS) {
-		if ('shape' in peak) shapePeak(session, { ...peak, now });
-		else resizePeak(session, { ...peak, now });
-	}
-	session.undo.destroy();
+/** The world file's bytes, read out of the script it is folded into. */
+function islandFile(): Uint8Array {
+	const base64 = island.slice(island.indexOf(',') + 1);
+	return Uint8Array.from(atob(base64), (char) => char.charCodeAt(0));
 }
 
 function makeDemoWorld(): OpenWorld {
-	const doc = createWorldDoc({ ...NEW_WORLD_INIT, seed: DEMO_SEED });
-	paintStarter(doc, guestId(), 0);
-	paintDemoEdits(doc, guestId(), 0);
+	const { doc } = importWorldFile(islandFile());
+	migrate(doc);
 	const now = Date.now();
 	return {
 		summary: { id: DEMO_WORLD_ID, name: DEFAULT_WORLD_NAME, createdAt: now, updatedAt: now },

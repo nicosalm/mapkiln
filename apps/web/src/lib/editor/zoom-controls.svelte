@@ -35,19 +35,22 @@
 		editor,
 		onkeys,
 		grid = true,
+		class: className = 'absolute right-3 bottom-3',
 	}: {
 		editor: ZoomEditor;
 		/** Opens the list of the editor's keys; without it the card has no button for them. */
 		onkeys?: () => void;
 		/** Whether the card offers the alignment grid. */
 		grid?: boolean;
+		/** Where the card stands: in the map's corner, or as a row it is part of places it. */
+		class?: string;
 	} = $props();
 
 	const FIT_WORLD = 'Fit world';
 	const magnified = $derived(timesOf(editor.view.magnification));
 </script>
 
-<div class="{FLOAT_CARD} absolute right-3 bottom-3 flex items-center gap-0.5 p-1">
+<div class="{FLOAT_CARD} {className} flex items-center gap-0.5 p-1">
 	{#if grid}
 		<ToolButton
 			label={editor.gridShown ? 'Hide grid' : 'Show grid'}

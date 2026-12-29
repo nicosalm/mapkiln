@@ -2,10 +2,12 @@ import { readWorld } from '@map/doc';
 import { describe, expect, it, vi } from 'vitest';
 import { rememberedView } from '../editor/view-memory';
 import { demoWorld, keepDemoWorld, lookAtDemo } from './demo';
-import { DEMO_PEAKS, DEMO_STROKES } from './demo-edits';
 import { DEMO_VIEW } from './demo-opening';
 import { findWorld } from './world-list';
 import { openWorld } from './worlds';
+
+/** What an account and a browser's guest are both known by. */
+const UUID = /[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}/;
 
 vi.mock('./cloud', async (importOriginal) => ({
 	...(await importOriginal<typeof import('./cloud')>()),
@@ -13,42 +15,27 @@ vi.mock('./cloud', async (importOriginal) => ({
 }));
 
 describe('the landing page’s world', () => {
-	it('is one world while the tab is open: a starter continent with nothing placed on it', () => {
+	it('is one world while the tab is open: an island with towns, roads and a realm, and nothing to undo', () => {
 		const world = demoWorld();
 		expect(demoWorld()).toBe(world);
-		const { layers, points, routes, entities } = readWorld(world.doc);
+		const { layers, points, routes, polities, quarantined } = readWorld(world.doc);
 		expect(layers.surface.length).toBeGreaterThan(0);
-		expect(entities).toEqual([]);
-		expect(points).toEqual([]);
-		expect(routes).toEqual([]);
+		expect(points.length).toBeGreaterThan(0);
+		expect(routes.length).toBeGreaterThan(0);
+		expect(polities).toHaveLength(1);
+		expect(quarantined).toEqual([]);
 		// What the page opens with is no step of the visitor's to undo.
 		expect(world.session.undo.undoStack).toHaveLength(0);
 	});
 
-	it('holds every edit painted over its starter continent, shape for shape, and its peaks as made', () => {
-		const { layers, peaks } = readWorld(demoWorld().doc);
-		const painted = (['surface', 'relief', 'cover'] as const).flatMap((layer) =>
-			layers[layer]
-				.filter((op) => op.id.startsWith('demo_'))
-				.map((op) => ({
-					layer,
-					value: op.value,
-					corridorM: op.corridorM,
-					roughness: op.roughness,
-					shape: op.shape.map((ring) => Array.from(ring)),
-				})),
-		);
-		const written = DEMO_STROKES.map(({ target, ...stroke }) => ({
-			layer: target.layer,
-			value: target.value,
-			...stroke,
-		}));
-		expect(painted).toEqual(
-			(['surface', 'relief', 'cover'] as const).flatMap((layer) =>
-				written.filter((stroke) => stroke.layer === layer),
-			),
-		);
-		for (const { peakId, ...part } of DEMO_PEAKS) expect(peaks[peakId]).toEqual(part);
+	// Every visitor is sent it: whoever made it is named in none of its strokes.
+	it('is signed by no account', () => {
+		const { doc } = demoWorld();
+		const { layers } = readWorld(doc);
+		expect(layers.surface.length).toBeGreaterThan(0);
+		const written = JSON.stringify([...doc.share.values()].map((part) => part.toJSON()));
+		expect(written).toContain(layers.surface[0]?.id);
+		expect(written).not.toMatch(UUID);
 	});
 
 	it('is kept, as it stands and where it was looked at, as a guest’s world, and the page starts afresh', async () => {

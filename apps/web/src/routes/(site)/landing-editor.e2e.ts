@@ -5,6 +5,18 @@ import { expect, type Page, test } from '@playwright/test';
 const LAPTOP = { width: 1440, height: 900 };
 /** A stroke across the frame's open sea, in shares of the frame from its top left corner. */
 const STROKE = { from: { x: 0.25, y: 0.78 }, to: { x: 0.45, y: 0.86 }, steps: 12 };
+/** Places on the island as the page opens on it: open land in the northeast, and its largest town. */
+const HEADLAND = { x: 0.7, y: 0.26 };
+const LANTERNCOVE = { x: 0.535, y: 0.52 };
+/** Round the half of the island that belongs to no realm. */
+const EAST = [
+	{ x: 0.52, y: 0.14 },
+	{ x: 0.74, y: 0.14 },
+	{ x: 0.77, y: 0.6 },
+	{ x: 0.7, y: 0.78 },
+	{ x: 0.52, y: 0.82 },
+	{ x: 0.52, y: 0.14 },
+];
 const WHEEL_PX = 400;
 
 async function openLanding(page: Page, waitUntil: 'load' | 'commit' = 'load') {
@@ -38,6 +50,60 @@ test('a visitor paints on the landing page’s map and takes the world to the ed
 	await page.getByRole('button', { name: 'Open in the editor' }).click();
 	await expect(page).toHaveURL(/\/w\/[0-9a-f-]+$/);
 	await expect(page.getByRole('application', { name: 'Map canvas' })).toBeVisible();
+});
+
+test('a visitor settles the landing page’s island, joins it by road and founds a realm on it', async ({
+	page,
+}) => {
+	const frame = await openLanding(page);
+	const map = frame.getByRole('application', { name: 'Map canvas' });
+	const box = await map.boundingBox();
+	if (!box) throw new Error('The map has no box');
+	const goTo = ({ x, y }: { x: number; y: number }, steps = 1) =>
+		page.mouse.move(box.x + box.width * x, box.y + box.height * y, { steps });
+	const draw = async (line: readonly { x: number; y: number }[]) => {
+		const [start, ...rest] = line;
+		if (!start) return;
+		await goTo(start);
+		await page.mouse.down();
+		for (const point of rest) await goTo(point, STROKE.steps);
+		await page.mouse.up();
+	};
+	const undo = frame.getByRole('button', { name: 'Undo' });
+
+	await frame.getByRole('radio', { name: 'Settlement' }).click();
+	await goTo(HEADLAND);
+	// With Alt it stands exactly there, and not on the shore nearby.
+	await page.keyboard.down('Alt');
+	await page.mouse.down();
+	await page.mouse.up();
+	await page.keyboard.up('Alt');
+	await expect(frame.getByRole('textbox', { name: 'Name this village' })).toBeFocused();
+	await page.keyboard.type('Holt');
+	await page.keyboard.press('Enter');
+	await expect(undo).toBeEnabled();
+	// Pointed at, it is told by name, and nothing leads to Details, which the page does not have.
+	await goTo(HEADLAND);
+	const note = frame.locator('[data-slot="point-cue"]');
+	await expect(note).toContainText('Holt, village');
+	await expect(note).not.toContainText('Details');
+
+	await frame.getByRole('radio', { name: 'Route' }).click();
+	await draw([HEADLAND, LANTERNCOVE]);
+
+	await frame.getByRole('radio', { name: 'Realm' }).click();
+	await draw(EAST);
+	await expect(frame.getByRole('textbox', { name: 'Name this realm' })).toBeFocused();
+	await page.keyboard.type('Kelmoor');
+	await page.keyboard.press('Enter');
+	await expect(frame.getByRole('textbox')).toHaveCount(0);
+
+	await page.getByRole('button', { name: 'Open in the editor' }).click();
+	await expect(page).toHaveURL(/\/w\/[0-9a-f-]+$/);
+	// Named for what waits there too: nothing on the island is without a place.
+	await page.getByRole('radio', { name: 'Places', exact: true }).click();
+	for (const name of ['Holt', 'Kelmoor', 'Westreach'])
+		await expect(page.getByRole('button', { name }).first()).toBeVisible();
 });
 
 test('the wheel over the landing page’s map scrolls the page, and zooms the map once it is pressed on', async ({

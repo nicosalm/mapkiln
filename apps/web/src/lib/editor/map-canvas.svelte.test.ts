@@ -16,6 +16,7 @@ import { previewColors } from '../worlds/preview';
 import { KEY_POINTER_LEAP_PX, KEY_POINTER_STEP_PX } from './config';
 import { Editor } from './editor.svelte';
 import type { Engine } from './engine-client';
+import MapCanvas from './map-canvas.svelte';
 import { type Point, screenToWorld, worldToScreen } from './view';
 
 const LAND = { layer: 'surface', value: 'land' } as const;
@@ -29,6 +30,10 @@ const BARE = { x: 150_000, y: 0 };
 const MAGNIFICATION = 16;
 /** Long enough for an answer the engine was slow to give to have come and done what it would. */
 const LATE_ANSWER_MS = 100;
+/** Room for a name's field on either side of a mark, and for a page's cards. */
+const WIDE = { widthPx: 900, heightPx: 600 };
+/** A mark this near the side has no room beside it for the field its name is typed in. */
+const NEAR_SIDE_PX = 40;
 /** A field set over a label stands this near the label's middle, as pixels round. */
 const FIELD_WITHIN_PX = 1;
 /** Which letter of an eight-letter name stands nearest its middle, counted from none. */
@@ -142,6 +147,58 @@ describe('map canvas, set in a page', () => {
 		document.body.replaceChildren();
 		await derived(await embeddedIn('terrain'));
 		expect(grip.elements()).toHaveLength(0);
+	});
+
+	// Regression: a page with no Details told their key under every name pointed at.
+	it.each([
+		['tells the key of Details in the editor', false],
+		['tells no key of Details, which a page does not have', true],
+	])('%s', async (_, embedded) => {
+		const editor = await embeddedIn('places', embedded);
+		editor.paint(LAND, [square({ x: 0, y: 0 }, LAND_HALF_M)], CORRIDOR_M);
+		placePoint(editor.world.session, {
+			entityId: 'e_holt',
+			featureId: 'f_holt',
+			kind: 'settlement',
+			classId: 'village',
+			name: 'Holt',
+			at: { x: 0, y: 0 },
+		});
+		editor.tool = 'point';
+		await derived(editor);
+		const middle = editor.pageOf({ x: 0, y: 0 });
+		editor.view = { centerX: middle.x, centerY: middle.y, magnification: MAGNIFICATION };
+		focusCanvas();
+		await userEvent.keyboard('{ArrowRight}{ArrowLeft}');
+		await expect.poll(() => cue()).toBe('Holt, village');
+		const details = document.querySelector('[data-slot="point-cue-details"]');
+		expect(details === null).toBe(embedded);
+	});
+
+	// Regression: near the map's right side the field ran under the page's own cards, or out of view.
+	it.each([
+		['the side of the map', 0],
+		['a page’s cards there', 220],
+	])('types a new name on a mark’s other side, clear of %s', async (_, takenPx) => {
+		const { innerWidth, innerHeight } = window;
+		await page.viewport(WIDE.widthPx, WIDE.heightPx);
+		onTestFinished(() => page.viewport(innerWidth, innerHeight));
+		const editor = new Editor(testWorld(), immediateEngine);
+		editor.paint(LAND, [square({ x: 0, y: 0 }, LAND_HALF_M)], CORRIDOR_M);
+		editor.tool = 'point';
+		render(MapCanvas, { editor, spaceHeld: false, embedded: true, takenPx });
+		await expect.poll(() => editor.viewport.widthPx).toBeGreaterThan(1);
+		await derived(editor);
+		const middle = editor.pageOf({ x: 0, y: 0 });
+		editor.view = { centerX: middle.x, centerY: middle.y, magnification: MAGNIFICATION };
+		const { widthPx, heightPx } = editor.viewport;
+		const put = { x: widthPx - takenPx - NEAR_SIDE_PX, y: heightPx / 2 };
+		await editor.putPointAt(screenToWorld(put, editor.view, editor.bounds, editor.viewport), true);
+		await expect.element(field('Name this village')).toHaveFocus();
+		const host = canvas().element().getBoundingClientRect();
+		const box = () => field('Name this village').element().getBoundingClientRect();
+		await expect.poll(() => box().right - host.left).toBeLessThan(put.x);
+		expect(box().left).toBeGreaterThanOrEqual(host.left);
 	});
 });
 

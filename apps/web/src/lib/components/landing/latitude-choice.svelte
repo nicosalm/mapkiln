@@ -9,10 +9,19 @@
 	import { FLOAT_CARD } from '#lib/styles/surfaces.js';
 	import { LANDING_LATITUDES, latitudeName } from './landing-editor.js';
 
-	let { latitude, onchoose }: { latitude: number | undefined; onchoose: (degrees: number) => void } = $props();
+	let {
+		latitude,
+		onchoose,
+		widthPx = $bindable(0),
+	}: {
+		latitude: number | undefined;
+		onchoose: (degrees: number) => void;
+		/** How wide the card is drawn. */
+		widthPx?: number;
+	} = $props();
 </script>
 
-<div class="{FLOAT_CARD} absolute top-3 right-3 p-1">
+<div class="{FLOAT_CARD} absolute top-3 right-3 p-1" bind:offsetWidth={widthPx}>
 	<ToggleGroup.Root
 		type="single"
 		bind:value={

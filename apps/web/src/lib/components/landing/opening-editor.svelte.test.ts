@@ -30,6 +30,16 @@ describe('the landing page’s editor at rest', () => {
 	});
 });
 
+describe('the landing page’s world', () => {
+	// Regression: a river's name had lost its river, and whoever took the world to the editor met it as unplaced.
+	it('has a place on the map for everything it names', async () => {
+		const editor = demoEditor(immediateEngine);
+		await expect.poll(() => editor.sceneRevision).toBe(editor.revision);
+		expect(editor.entities.length).toBeGreaterThan(0);
+		expect(editor.unplaced.map(({ name }) => name)).toEqual([]);
+	});
+});
+
 describe('the landing page’s editor on a second visit', () => {
 	/** The editor as the page opens it on a visit, in a component of its own that goes when the page is left. */
 	function visit() {

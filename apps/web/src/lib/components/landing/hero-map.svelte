@@ -12,13 +12,11 @@
 	import Busy from '#lib/components/busy.svelte';
 	import LoadingBar from '#lib/components/loading-bar.svelte';
 	import { Button } from '#lib/components/ui/button/index.js';
-	import EditorToolbar from '#lib/editor/editor-toolbar.svelte';
-	import ZoomControls from '#lib/editor/zoom-controls.svelte';
 	import { PAGE_CARD } from '#lib/styles/surfaces.js';
 	import { shownScheme } from '#lib/theme/scheme.js';
 	import { START_AHEAD, startDrawing, starting } from '#lib/worlds/start-drawing.svelte.js';
-	import { EDITOR_FITS, LANDING_TOOLS, OPENING_EDITOR, OPENING_LATITUDE } from './landing-editor.js';
-	import LatitudeChoice from './latitude-choice.svelte';
+	import LandingControls from './landing-controls.svelte';
+	import { EDITOR_FITS, OPENING_EDITOR, OPENING_LATITUDE } from './landing-editor.js';
 	import LoopVideo from './loop-video.svelte';
 	import { editorStill, recordingOf } from './pictures.js';
 
@@ -80,9 +78,7 @@
 				<LiveEditor ondrawn={() => (drawn = true)} />
 			{:else}
 				<div inert class="absolute inset-0">
-					<EditorToolbar editor={OPENING_EDITOR} only={LANDING_TOOLS} />
-					<ZoomControls editor={OPENING_EDITOR} grid={false} />
-					<LatitudeChoice latitude={OPENING_LATITUDE} onchoose={() => {}} />
+					<LandingControls editor={OPENING_EDITOR} latitude={OPENING_LATITUDE} onlatitude={() => {}} />
 				</div>
 			{/if}
 			<LoadingBar since={drawn ? undefined : openingSince} label={OPENING.label} done={OPENING.done} readoutAt="bottom" />

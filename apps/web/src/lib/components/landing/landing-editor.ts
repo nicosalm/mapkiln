@@ -9,12 +9,23 @@ import { DEMO_VIEW } from '../../worlds/demo-opening';
 /** Where a screen holds the editor: from Tailwind's `sm`, as the page's Start drawing shows. */
 export const EDITOR_FITS = '(min-width: 40rem)';
 
-/** The Terrain stage's brushes. Naming, placing, styles, resizing and export are the editor's own. */
-export const LANDING_TOOLS: readonly ToolId[] = ['land', 'water', 'relief', 'cover'];
+/**
+ * What the page says a person does: shape the land, settle it, lay roads and divide it into realms.
+ * Selecting, areas, pieces, Details, styles, resizing and export are the editor's own.
+ */
+export const LANDING_TOOLS: readonly ToolId[] = [
+	'land',
+	'water',
+	'relief',
+	'cover',
+	'point',
+	'route',
+	'polity',
+];
 
 /**
  * The latitudes offered, north first as a map has it: the farthest north at which the page's view
- * of the continent still shows snow giving way to green ground, rather than snow over all of it,
+ * of the island still shows snow giving way to green ground, rather than snow over all of it,
  * the world's own temperate middle, and the tropics.
  */
 export const LANDING_LATITUDES: readonly number[] = [65, 45, 8];

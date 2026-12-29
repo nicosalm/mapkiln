@@ -566,11 +566,14 @@ describe('settlements in the editor’s parts', () => {
 		await expect.poll(() => cue()).toBe('Village here');
 		await userEvent.keyboard('{Enter}');
 		await expect.element(field('Name this village')).toHaveFocus();
-		// The field stands beside the mark it names, not over it.
+		// The field stands beside the mark it names, not over it, on the side with room for it.
 		const at = editor.screenOf(waiting(editor)?.stand ?? INLAND);
 		const host = canvas().element().getBoundingClientRect();
 		const box = field('Name this village').element().getBoundingClientRect();
-		expect(box.left - host.left).toBeGreaterThan(at.x);
+		const clearOfMark = box.left - host.left > at.x || box.right - host.left < at.x;
+		expect(clearOfMark).toBe(true);
+		expect(box.left).toBeGreaterThanOrEqual(host.left);
+		expect(box.right).toBeLessThanOrEqual(host.right);
 		expect(Math.abs((box.top + box.bottom) / 2 - host.top - at.y)).toBeLessThanOrEqual(1);
 		await userEvent.keyboard('Holt{Enter}');
 		await expect.poll(() => editor.entities.map(({ name }) => name)).toEqual(['Holt']);
