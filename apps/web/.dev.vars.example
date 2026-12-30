@@ -1,6 +1,7 @@
 # Copy to .dev.vars for local development against `supabase start` (src/env.ts).
 SUPABASE_URL=http://127.0.0.1:54321
-SUPABASE_PUBLISHABLE_KEY=the publishable key from `supabase status`
+# The same for every local Supabase.
+SUPABASE_PUBLISHABLE_KEY=sb_publishable_ACJWlzQHlZjBrEguHvfOxg_3BJgxAaH
 # Cloudflare's test key that always passes; pairs with the secret in supabase/config.toml.
 TURNSTILE_SITE_KEY=1x00000000000000000000AA
 # The realtime Worker, `pnpm --filter realtime dev`.

@@ -157,19 +157,23 @@ Firefox and Safari get a manual smoke pass before notable releases (automated cr
 
 ### Delivery pipeline
 
-Two long-lived branches: **`dev`** (day-to-day work, auto-deploys to preview) and **`main`** (production). `main` only ever fast-forwards to a `dev` commit that has passed CI and been seen on preview (`git push origin dev:main`). Hotfixes go on `dev` first. Feature branches off `dev` are optional, for bigger experiments.
+Two long-lived branches: **`dev`** (day-to-day work, auto-deploys to preview) and **`main`** (production). `main` moves only by a pull request from `dev`, which needs its checks green and a review from Nico (`.github/CODEOWNERS`); Nico's own he merges himself, since GitHub lets no one approve their own. It is merged with a merge commit, so `dev` and `main` keep the same commits. Hotfixes go on `dev` first. Feature branches off `dev` are optional, for bigger experiments.
 
 **Environments**
 
-| Env            | Web app                                                                                  | Realtime (DO)                     | Supabase                                        | R2                | Deploys when                                     |
-| -------------- | ---------------------------------------------------------------------------------------- | --------------------------------- | ----------------------------------------------- | ----------------- | ------------------------------------------------ |
-| **Local**      | `vite dev`                                                                               | `wrangler dev` (local DO)         | `supabase start`, persistent volume (no resets) | local             | —                                                |
-| **Preview**    | `mapkiln-web-preview` Worker (env `preview`; workers.dev URL until the domain is set up) | `mapkiln-realtime-preview` Worker | One persistent **preview** project (free tier)  | preview bucket    | Every push to `dev` (after CI)                   |
-| **Production** | apex domain                                                                              | production Worker                 | production project                              | production bucket | Every push to `main` (a fast-forward from `dev`) |
+| Env            | Web app                                                                                  | Realtime (DO)                     | Supabase                                        | R2                | Deploys when                          |
+| -------------- | ---------------------------------------------------------------------------------------- | --------------------------------- | ----------------------------------------------- | ----------------- | ------------------------------------- |
+| **Local**      | `vite dev`                                                                               | `wrangler dev` (local DO)         | `supabase start`, persistent volume (no resets) | local             | —                                     |
+| **Preview**    | `mapkiln-web-preview` Worker (env `preview`; workers.dev URL until the domain is set up) | `mapkiln-realtime-preview` Worker | One persistent **preview** project (free tier)  | preview bucket    | Every push to `dev` (after CI)        |
+| **Production** | apex domain                                                                              | production Worker                 | production project                              | production bucket | Every pull request merged into `main` |
 
-**CI on every push** (`dev`, `main`, optional feature-branch PRs) (GitHub Actions, Turborepo-cached): install → `biome ci` → `svelte-check` + `tsc` → unit, property, CRDT fuzz, scene goldens, component, Workers tests → pgTAP → build → scene goldens in Chromium, Firefox and WebKit → Playwright e2e on the production build. Then a deploy job in the `preview` (from `dev`) or `production` (from `main`) GitHub Environment builds with `CLOUDFLARE_ENV` set (the Cloudflare adapter writes the deploy config at build time) and runs `wrangler deploy`. From M5, `dev` also applies migrations to preview before deploying.
+**Three workflows** (GitHub Actions, 2026-12-30), each environment holding its own tokens and addresses:
 
-**Push to `main` → production** (only after the same commit is green on `dev`): apply migrations (`supabase db push`) → deploy realtime → deploy web (→ tag the Sentry release with the commit SHA, once Sentry is added).
+- **`ci.yml`, on a push to `dev`:** `biome ci` and the type checks; unit, property, component and Workers tests, the app's and the packages' side by side, Turborepo skipping what has not changed; the database's own tests. Then a deploy to preview.
+- **`browsers.yml`, on a pull request into `main`:** the engine in Chromium, Firefox and WebKit, the renderer's goldens, and Playwright on the production build with a local Supabase behind it, in three parts.
+- **`deploy.yml`, when `main` moves or `ci.yml` asks:** build the app → apply migrations (`supabase db push`) → deploy the rooms → deploy the app → wait until the new version is served.
+
+`main` asks for two checks, `tests` and `browser-tests`, which stand for the jobs behind them.
 
 **Safety rules (lightweight)**
 

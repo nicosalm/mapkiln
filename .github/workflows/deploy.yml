@@ -1,0 +1,69 @@
+# Deploys to production when main moves, and to preview when ci asks. Each GitHub environment holds
+# its own tokens, so nothing that runs for preview can reach production.
+name: deploy
+
+on:
+  push:
+    branches: [main]
+  workflow_call:
+    inputs:
+      environment:
+        type: string
+        required: true
+
+permissions:
+  contents: read
+
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    environment:
+      name: ${{ inputs.environment || 'production' }}
+      url: ${{ vars.APP_URL }}
+    concurrency:
+      group: deploy-${{ inputs.environment || 'production' }}
+      cancel-in-progress: false
+    env:
+      TARGET: ${{ inputs.environment || 'production' }}
+      APP_URL: ${{ vars.APP_URL }}
+      CLOUDFLARE_ACCOUNT_ID: ${{ vars.CLOUDFLARE_ACCOUNT_ID }}
+      CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+      SUPABASE_ACCESS_TOKEN: ${{ secrets.SUPABASE_ACCESS_TOKEN }}
+      SUPABASE_PROJECT_REF: ${{ vars.SUPABASE_PROJECT_REF }}
+    steps:
+      - name: Require the environment's settings
+        run: |
+          for name in APP_URL CLOUDFLARE_ACCOUNT_ID CLOUDFLARE_API_TOKEN SUPABASE_ACCESS_TOKEN SUPABASE_PROJECT_REF; do
+            [ -n "${!name}" ] || { echo "::error::The $TARGET environment has no $name."; missing=1; }
+          done
+          exit "${missing:-0}"
+      - uses: actions/checkout@v7
+      - uses: ./.github/actions/setup
+      - uses: supabase/setup-cli@v3
+        with:
+          version: 3.7.0
+      # Built before anything is touched, so an app that does not build changes nothing. The adapter
+      # writes the Worker's settings as it builds, so the build is told where it is going.
+      - name: Build the app
+        run: pnpm --filter web build
+        env:
+          CLOUDFLARE_ENV: ${{ env.TARGET }}
+      # First, since the new code may ask for what they add, and the old code runs on after them.
+      - name: Migrate the database
+        run: supabase db push --remote="$SUPABASE_PROJECT_REF" --skip-vault --yes
+      - name: Deploy the rooms
+        run: pnpm exec wrangler deploy --env "$TARGET"
+        working-directory: apps/realtime
+      - name: Deploy the app
+        run: pnpm exec wrangler deploy
+        working-directory: apps/web
+      - name: Wait for the new version to be served
+        run: |
+          built=$(cat apps/web/.svelte-kit/cloudflare/client/_app/version.json)
+          for _ in $(seq 30); do
+            [ "$(curl -fsS --max-time 10 "$APP_URL/_app/version.json")" = "$built" ] && exit 0
+            sleep 5
+          done
+          echo "::error::$APP_URL does not serve the version just deployed."
+          exit 1
