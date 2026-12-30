@@ -25,6 +25,26 @@
 				"STRIPE_SUPPORTER_MONTHLY_PRICE": "price_1UqfCQ2UF1oodwEfRqUArxlT",
 				"STRIPE_SUPPORTER_YEARLY_PRICE": "price_1UqfCR2UF1oodwEf755XoHAm"
 			}
+		},
+		"production": {
+			"name": "mapkiln-web",
+			"workers_dev": false,
+			"preview_urls": false,
+			"routes": [{ "pattern": "mapkiln.com", "custom_domain": true }],
+			"send_email": [{ "name": "EMAIL" }],
+			"r2_buckets": [{ "binding": "BLOBS", "bucket_name": "mapkiln-blobs" }],
+			"ratelimits": [
+				{ "name": "REDEEM_LIMIT", "namespace_id": "1002", "simple": { "limit": 5, "period": 60 } }
+			],
+			"vars": {
+				"ERROR_REPORTS_DSN": "https://cc461870833d42f2b020f0f24898844c@errors.mapkiln.com/1",
+				"SUPABASE_URL": "https://bhsiqnfuuklsdilptkmx.supabase.co",
+				"SUPABASE_PUBLISHABLE_KEY": "sb_publishable_fBolOGEmKirAPdfLMxijfQ_7h3xwzfy",
+				"REALTIME_URL": "wss://realtime.mapkiln.com",
+				"TURNSTILE_SITE_KEY": "0x4AAAAAAHJ3WYV-QClCRT3F",
+				"STRIPE_SUPPORTER_MONTHLY_PRICE": "price_1UqfKlFJdi0Y1gaOP6RmjX68",
+				"STRIPE_SUPPORTER_YEARLY_PRICE": "price_1UqfKmFJdi0Y1gaOVDhhfCg9"
+			}
 		}
 	}
 }

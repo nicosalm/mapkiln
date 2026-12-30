@@ -56,7 +56,7 @@ jobs:
       # The adapter writes the deploy config at build time, so the build picks the environment.
       - name: Build
         env:
-          CLOUDFLARE_ENV: ${{ github.ref_name == 'main' && '' || 'preview' }}
+          CLOUDFLARE_ENV: ${{ github.ref_name == 'main' && 'production' || 'preview' }}
         run: pnpm turbo run build --filter web
       - name: Deploy
         working-directory: apps/web
