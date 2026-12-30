@@ -128,10 +128,11 @@ Quality bar: in-depth and high quality. Cut scope by deferring (and logging the 
 - Format and lint with **Biome** (`pnpm format`). Husky runs it on staged files at commit and runs `check` + `test` before push.
 - **Commits (owner's preference):** few, large commits that batch similar work. One-line messages in plain wording: **start with a lowercase letter** (proper nouns inside the message keep their capitals), **no colons**, no `feat:`/`fix:` style prefixes, and **no Co-Authored-By or other trailers**. Don't spam many small commits. Example: `tune ink style with water lining and cleaner coasts`.
 - Update [PROGRESS.md](docs/claude/PROGRESS.md) at each milestone (and when a milestone's scope changes).
-- **Branches:** work on `dev` (pushes deploy to preview). `main` is production and only fast-forwards to a `dev` commit that is green and checked on preview (`git push origin dev:main`). Never commit directly to `main`.
+- **Branches:** work on `dev`: a push is tested, then deployed to preview. `main` is production and moves only by a pull request from `dev`, merged once its browser tests pass and Nico has signed it off; the merge deploys. Never push to `main`, and never merge into it without Nico's word.
 - Database migrations are additive first (removals in a later PR), with pgTAP tests for every RLS policy. After one is applied locally, `pnpm gen:types` regenerates the client's types (`lib/supabase/database.types.ts`); a function argument Postgres takes as null is listed in `lib/supabase/types.ts`.
 
 ## Process
 
+- **Docs:** `docs/` is written for people and `docs/claude/` for AI tools. Nobody should need `docs/claude/` to run, understand or release MapKiln: when a change alters any of that, update the page in `docs/`, and keep it short and current. No audits, handoffs or session notes in the repo.
 - Update PLAN/DATA_MODEL when a decision changes. Log anything postponed in DEFERRED.md.
-- Judge rendering as sleek, professional cartography. `docs/reference/own-ink-map.jpeg` is one inspiration, not the target; don't overfit to it.
+- Judge rendering as sleek, professional cartography.

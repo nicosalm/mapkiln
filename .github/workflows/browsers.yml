@@ -1,0 +1,61 @@
+# The slow tests, in real browsers, on a pull request into main: the last thing before production.
+name: browsers
+
+on:
+  pull_request:
+    branches: [main]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: browsers-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  drawing:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v7
+      - uses: ./.github/actions/setup
+      - run: pnpm --filter web exec playwright install --with-deps chromium firefox webkit
+      - run: pnpm --filter @map/engine test:browsers
+      - run: pnpm --filter @map/render-pixi test:gpu
+
+  e2e:
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [1, 2, 3]
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v7
+      - uses: ./.github/actions/setup
+      - uses: supabase/setup-cli@v3
+        with:
+          version: 3.7.0
+      - run: pnpm --filter web exec playwright install --with-deps chromium
+      # What a guest sees asks the database: the ways to sign in, the gallery, the sitemap.
+      - run: supabase start --exclude realtime,storage-api,imgproxy,mailpit,postgres-meta,studio,edge-runtime,logflare,vector,supavisor
+      - run: cp .dev.vars.example .dev.vars
+        working-directory: apps/web
+      # `--fully-parallel` deals the tests out one by one: whole files would put the editor's, which take
+      # the longest, all in one part.
+      - run: pnpm --filter web test:e2e --fully-parallel --shard=${{ matrix.shard }}/${{ strategy.job-total }}
+      - if: failure()
+        uses: actions/upload-artifact@v7
+        with:
+          name: e2e-${{ matrix.shard }}
+          path: apps/web/test-results
+          retention-days: 7
+
+  # The one check main asks of these, whatever jobs they are.
+  browser-tests:
+    needs: [drawing, e2e]
+    if: always()
+    runs-on: ubuntu-latest
+    steps:
+      - if: contains(needs.*.result, 'failure') || contains(needs.*.result, 'cancelled')
+        run: exit 1

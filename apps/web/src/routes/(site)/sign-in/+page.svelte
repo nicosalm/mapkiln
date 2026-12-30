@@ -125,7 +125,7 @@
 			<div>
 				{#if flow && captcha && TURNSTILE_SITE_KEY}<Turnstile siteKey={TURNSTILE_SITE_KEY} tokens={captcha} />{/if}
 				<p class="text-fg-muted text-sm">
-					By continuing you agree to the <a class={TEXT_LINK} href="/terms">Terms of service</a> and the
+					By continuing you agree to the <a class={TEXT_LINK} href="/terms">Terms</a> and
 					<a class={TEXT_LINK} href="/privacy">Privacy policy</a>.
 				</p>
 			</div>

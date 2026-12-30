@@ -1,5 +1,5 @@
 // The service role, which passes every rule in Postgres: for the admin area's server code alone
-// (CLAUDE.md, Admin), reached only once the request's admin is checked. Lint keeps every other
+// (docs/architecture.md), reached only once the request's admin is checked. Lint keeps every other
 // module from importing this one.
 import { createClient } from '@supabase/supabase-js';
 import { error } from '@sveltejs/kit';

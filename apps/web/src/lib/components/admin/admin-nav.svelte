@@ -31,4 +31,4 @@
 	);
 </script>
 
-<PageTabs label="Admin" {tabs} />
+<PageTabs label="Admin panel" {tabs} />

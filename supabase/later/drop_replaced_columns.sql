@@ -1,6 +1,6 @@
 -- The columns the Supporter tier, the identicons and codes of many uses replaced (20261218010000,
 -- 20261218050000, 20261219010000), dropped apart from them so the data stays until the app that
--- reads it is gone (CLAUDE.md: migrations are additive first). Move this into
+-- reads it is gone (docs/development.md, Change the database). Move this into
 -- supabase/migrations under a new timestamp once the Worker built on those migrations is live on
 -- the hosted project. `if exists`, as the local stack dropped them with the first runs of those
 -- migrations.

@@ -47,7 +47,7 @@ export const variables = defineEnvVars({
 	SUPABASE_SECRET_KEY: {
 		schema: optional,
 		description:
-			'The project’s secret key, which acts as the service role: read by the admin area’s server code alone (CLAUDE.md). Unset, there is no admin area.',
+			'The project’s secret key, which acts as the service role: read by the admin area’s server code alone (docs/architecture.md). Unset, there is no admin area.',
 	},
 	STRIPE_SECRET_KEY: {
 		schema: optional,

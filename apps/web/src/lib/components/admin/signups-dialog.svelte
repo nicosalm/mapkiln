@@ -4,6 +4,7 @@
 -->
 <script lang="ts">
 	import { photoUrl } from '../../account/photo';
+	import { PROVIDER_NAMES } from '../../account/sign-in-methods';
 	import type { Signups } from '../../admin/signups';
 	import { TRY_AGAIN } from '../../failures';
 	import Avatar from '../account/avatar.svelte';
@@ -26,7 +27,7 @@
 	} = $props();
 
 	const PERCENT = 100;
-	const METHODS: Record<string, string> = { google: 'Google', github: 'GitHub', email: 'Email' };
+	const METHODS: Record<string, string> = { ...PROVIDER_NAMES, email: 'Email' };
 	const methodName = (method: string) => METHODS[method] ?? method;
 	const TIME = new Intl.DateTimeFormat('en-US', { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit', timeZone: 'UTC' });
 	const count = (value: number) => value.toLocaleString('en-US');

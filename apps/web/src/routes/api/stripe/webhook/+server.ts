@@ -1,6 +1,6 @@
 // Stripe's webhook (PLAN D87; DATA_MODEL §5): an event believed only once its signature checks out,
 // its subscription then read afresh from Stripe, or ended there where its money went back, and
-// written through the service role, one of the three places that use it (CLAUDE.md, Admin). Stripe
+// written through the service role, one of the three places that use it (docs/architecture.md). Stripe
 // sends an event again until it is answered, and applying one twice changes nothing.
 import { json } from '@sveltejs/kit';
 import { requireService } from '#lib/server/admin/service.js';

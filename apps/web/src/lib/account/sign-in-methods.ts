@@ -3,8 +3,13 @@
 import { z } from 'zod';
 import { kept } from '../kept';
 
-export const PROVIDERS = ['google', 'github'] as const;
+export const PROVIDERS = ['google', 'discord', 'github'] as const;
 export type Provider = (typeof PROVIDERS)[number];
+export const PROVIDER_NAMES: Record<Provider, string> = {
+	google: 'Google',
+	discord: 'Discord',
+	github: 'GitHub',
+};
 export type SignInMethod = Provider | 'passkey' | 'email';
 
 export interface EnabledMethods {

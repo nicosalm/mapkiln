@@ -1,18 +1,16 @@
 <!--
-	The sign-in form (PLAN D53): a button for each way this deployment has turned on (the providers,
-	a passkey where the browser has them), then a code by email, which takes over the form once sent.
-	The way this browser used last is marked. What fails is said under the form.
+	The sign-in form (PLAN D53): a button for each provider this deployment has turned on, then a code
+	by email, which takes over the form once sent. Any of these makes an account as well. A passkey
+	only signs in to one that has it, so it stands under them, where the browser has passkeys. The way
+	this browser used last is marked. What fails is said under the form.
 -->
 <script lang="ts">
 	import { SIGN_IN_CODE_LENGTH, type SignInFlow } from '../../account/sign-in-flow.svelte';
-	import type { EnabledMethods, Provider, SignInMethod } from '../../account/sign-in-methods';
-	import google from '../../assets/brands/google.svg';
-	import passkeyBlack from '../../assets/brands/passkey-black.svg';
-	import passkeyWhite from '../../assets/brands/passkey-white.svg';
-	import GithubMark from '../brands/github-mark.svelte';
+	import { type EnabledMethods, PROVIDER_NAMES, type SignInMethod } from '../../account/sign-in-methods';
 	import Busy from '../busy.svelte';
 	import { Button } from '../ui/button/index.js';
 	import { Input } from '../ui/input/index.js';
+	import SignInWayIcon from './sign-in-way-icon.svelte';
 
 	let {
 		flow,
@@ -39,7 +37,6 @@
 		returnedError?: string;
 	} = $props();
 
-	const PROVIDER_LABELS: Record<Provider, string> = { google: 'Google', github: 'GitHub' };
 	const ERROR_ID = 'sign-in-error';
 	/** Between controls that may carry Last used: twice what the tag rises above its button. */
 	const TAGGED_GAP = 'gap-4';
@@ -57,14 +54,13 @@
 	});
 
 	const passkey = $derived(methods?.passkey === true && passkeySupported);
-	const buttons = $derived((methods?.providers.length ?? 0) > 0 || passkey);
 	const error = $derived(flow.error ?? returnedError);
 	const describedBy = $derived(error ? ERROR_ID : undefined);
 </script>
 
-{#snippet lastUsedTag(method: SignInMethod)}
+{#snippet lastUsedTag(method: SignInMethod, place = 'absolute -top-2 right-3')}
 	{#if lastUsed === method}
-		<span class="bg-surface text-fg-muted absolute -top-2 right-3 rounded-md border px-1.5 text-xs leading-4 font-normal">Last used</span>
+		<span class="bg-surface text-fg-muted rounded-md border px-1.5 text-xs leading-4 font-normal {place}">Last used</span>
 	{/if}
 {/snippet}
 
@@ -129,24 +125,16 @@
 		</div>
 	</form>
 {:else}
-	{#if methods && buttons}
+	{#if methods?.providers.length}
 		<!-- Wide enough apart that a button's Last used, rising above it, stays clear of the one before. -->
 		<div class="flex flex-col {TAGGED_GAP}">
 			{#each methods.providers as provider (provider)}
 				<Button variant="outline" size="lg" class="relative w-full" disabled={flow.busy} onclick={() => void flow.withProvider(provider)}>
-					{#if provider === 'google'}<img src={google} alt="" class="size-4" />{:else}<GithubMark class="size-4" />{/if}
-					Continue with {PROVIDER_LABELS[provider]}
+					<SignInWayIcon way={provider} class="size-4" />
+					Continue with {PROVIDER_NAMES[provider]}
 					{@render lastUsedTag(provider)}
 				</Button>
 			{/each}
-			{#if passkey}
-				<Button variant="outline" size="lg" class="relative w-full" disabled={flow.busy} onclick={() => void flow.withPasskey()}>
-					<img src={passkeyBlack} alt="" class="size-4 dark:hidden" />
-					<img src={passkeyWhite} alt="" class="hidden size-4 dark:block" />
-					Sign in with a passkey
-					{@render lastUsedTag('passkey')}
-				</Button>
-			{/if}
 		</div>
 		<div class="text-fg-muted flex items-center gap-3 text-sm" aria-hidden="true">
 			<span class="h-px flex-1 bg-current opacity-30"></span>
@@ -171,6 +159,14 @@
 			{@render lastUsedTag('email')}
 		</Button>
 	</form>
+
+	{#if passkey}
+		<Button variant="link" class="self-start px-0" disabled={flow.busy} onclick={() => void flow.withPasskey()}>
+			<SignInWayIcon way="passkey" class="size-4" />
+			Sign in with a passkey
+			{@render lastUsedTag('passkey', '')}
+		</Button>
+	{/if}
 {/if}
 
 {#if error}

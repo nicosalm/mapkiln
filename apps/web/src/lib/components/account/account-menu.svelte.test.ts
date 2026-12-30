@@ -48,7 +48,7 @@ describe('account menu', () => {
 			.element(menu.getByRole('menuitem', { name: 'Account settings' }))
 			.toHaveAttribute('href', '/account');
 		await expect
-			.element(menu.getByRole('menuitem', { name: 'Admin' }))
+			.element(menu.getByRole('menuitem', { name: 'Admin panel' }))
 			.toHaveAttribute('href', '/admin');
 		for (const theme of ['System', 'Light', 'Dark'])
 			await expect.element(menu.getByRole('menuitemradio', { name: theme })).toBeVisible();
@@ -80,7 +80,7 @@ describe('account menu', () => {
 		await expect.element(menu.getByText('Bo Reyes')).toBeVisible();
 		expect(menu.getByText(/karma/).elements()).toEqual([]);
 		expect(menu.getByText('MapKiln staff').elements()).toEqual([]);
-		expect(menu.getByRole('menuitem', { name: 'Admin' }).elements()).toEqual([]);
+		expect(menu.getByRole('menuitem', { name: 'Admin panel' }).elements()).toEqual([]);
 	});
 
 	it('leads to the person’s profile from its head', async () => {

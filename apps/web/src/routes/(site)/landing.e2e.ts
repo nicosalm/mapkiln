@@ -55,7 +55,7 @@ test('the bar repeats no button of the page under it', async ({ page }) => {
 	const bar = page.getByRole('banner');
 	const start = { name: 'Start drawing' };
 	await page.goto('/pricing');
-	await expect(page.getByRole('main').getByRole('button', start)).toBeVisible();
+	await page.getByRole('main').getByRole('button', start).scrollIntoViewIfNeeded();
 	await expect(bar.getByRole('link', { name: 'Sign in' })).toBeVisible();
 	await expect(bar.getByRole('button', start)).toHaveCount(0);
 	await page.goto('/sign-in');

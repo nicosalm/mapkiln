@@ -9,7 +9,11 @@ import type { EnabledMethods } from '../../account/sign-in-methods';
 import PagePart from '../../testing/page-part.svelte';
 import SignInForm from './sign-in-form.svelte';
 
-const ALL: EnabledMethods = { providers: ['google', 'github'], passkey: true, email: true };
+const ALL: EnabledMethods = {
+	providers: ['google', 'discord', 'github'],
+	passkey: true,
+	email: true,
+};
 
 function fakeFlow(step: SignInStep = { kind: 'choose' }, error?: string) {
 	return {
@@ -44,7 +48,11 @@ describe('sign-in form', () => {
 	it('offers each way turned on, marks the last used and passes axe', async () => {
 		const flow = fakeFlow();
 		await shown({ flow, lastUsed: 'github' });
-		for (const name of ['Continue with Google', 'Sign in with a passkey']) {
+		for (const name of [
+			'Continue with Google',
+			'Continue with Discord',
+			'Sign in with a passkey',
+		]) {
 			await expect.element(page.getByRole('button', { name })).toBeVisible();
 		}
 		const github = page.getByRole('button', { name: 'Continue with GitHub Last used' });
@@ -63,6 +71,25 @@ describe('sign-in form', () => {
 		expect(page.getByRole('button', { name: /Continue with|passkey/ }).elements()).toEqual([]);
 		expect(page.getByText('or', { exact: true }).elements()).toEqual([]);
 		await expect.element(page.getByRole('button', { name: 'Email me a code' })).toBeVisible();
+	});
+
+	it('puts the passkey under every way that also makes an account, marked when used last', async () => {
+		const flow = fakeFlow();
+		await shown({ flow, lastUsed: 'passkey' });
+		const passkey = page.getByRole('button', { name: 'Sign in with a passkey Last used' });
+		await expect.element(passkey).toBeVisible();
+		expect(page.getByRole('button').elements().at(-1)).toBe(passkey.element());
+		await passkey.click();
+		expect(flow.withPasskey).toHaveBeenCalled();
+		expect((await axe.run(document.body)).violations).toEqual([]);
+	});
+
+	it('draws no divider where a passkey is all there is beside the email', async () => {
+		await shown({ flow: fakeFlow(), methods: { providers: [], passkey: true, email: true } });
+		await expect
+			.element(page.getByRole('button', { name: 'Sign in with a passkey' }))
+			.toBeVisible();
+		expect(page.getByText('or', { exact: true }).elements()).toEqual([]);
 	});
 
 	it('sends a code from the keyboard alone', async () => {
