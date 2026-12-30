@@ -2,7 +2,17 @@
 
 ## Set up
 
-Follow [the README](../README.md#run-it) first. That is enough to draw, sign in with a code and share a world.
+You need [Node](https://nodejs.org) (the version in `.node-version`), [pnpm](https://pnpm.io), [Docker](https://www.docker.com) and the [Supabase CLI](https://supabase.com/docs/guides/local-development).
+
+```sh
+pnpm install
+supabase start
+cp apps/web/.dev.vars.example apps/web/.dev.vars
+cp apps/realtime/.dev.vars.example apps/realtime/.dev.vars
+pnpm dev
+```
+
+The app opens at <http://localhost:5173>. That is enough to draw, sign in with a code and share a world.
 
 Sign-in codes are not sent by email locally. Read them at <http://127.0.0.1:54324>.
 

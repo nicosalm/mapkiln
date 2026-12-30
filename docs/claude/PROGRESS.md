@@ -1324,7 +1324,7 @@ Two of the limits "Found by search" left (PLAN D116).
 The first of M6b's policies (PLAN D92, D98), started on Nico's go.
 
 - **Four pages.** Terms of Service, Privacy policy, Copyright and License, at `/terms`, `/privacy`, `/copyright` and `/license`, linked from the footer, from the sign-in page and, for the license, from Pricing. Each is a public page with a name and summary of its own, in the sitemap. They share one layout (`policy-page.svelte`, `policy-section.svelte`): the policy's name and a two-line summary of what it covers, then its sections, listed down the left as Account's are, and the day it last changed at the end.
-- **Where the words come from.** The terms, the privacy policy and the copyright policy are fitted from the Basecamp open-source policies (CC BY 4.0, credited at each page's foot) to what PLAN D86 to D101 decide and to what the app stores (DATA_MODEL); the license is written from D87 and D90. Each says at its top that it is a draft, waiting for Nico's read and for one from someone with a legal background.
+- **Where the words come from.** The terms, the privacy policy and the copyright policy are fitted from the Basecamp open-source policies (CC BY 4.0, credited at each page's foot) to what PLAN D86 to D101 decide and to what the app stores (DATA_MODEL); the license is written from D87 and D90.
 - **What only Nico can say** stands in red where it goes: who runs MapKiln and where it is registered, the governing law, the support address, the designated agent, the country data is kept in, how long backups and request logs keep what is deleted, and what the Rybbit server records. The license asks two questions: where a paid stream, a Patreon or a commission falls under personal use, and whether an editor's export from an Ultimate owner's world is licensed commercially.
 - **What the privacy policy has to admit.** Copies of an account's worlds stay in a browser after signing out, and a provider's photo is loaded from the provider, which so sees who is shown it. Both are in DEFERRED; the policy says each as it stands.
 - **The voice test** (D96). `voice.test.ts` fails on the banned words, in any form, and on "Whether you're a", wherever they stand in the sources of the site's pages and parts, the copyright forms, the account page, Your worlds and the emails.
@@ -1448,7 +1448,7 @@ Nico's ask: a style drawn as Dishonored, Borderlands and Telltale's games are, w
 
 Nico's calls, from a projection of what MapKiln costs to run against what a tier brings in (PLAN §3, D87).
 
-- **Free and Supporter.** Regular becomes Supporter at $2.99 a month or $29.99 a year, ten months' price, and gains commercial use; Ultimate folds into it. A tier of its own for commercial use was a second price and set of rules for few buyers, and Supporter alone covers the upkeep with under 1% of accounts paying. Pricing's table has two columns, its use of exports reading Personal against Personal and commercial; Pricing and the landing page say Supporter is not on sale yet. The license, the terms and Help say Supporter where they said Regular or Ultimate. An export's hint reads "8K comes with Supporter."
+- **Free and Supporter.** Regular becomes Supporter at $2.99 a month or $29.99 a year, ten months' price, and gains commercial use; Ultimate folds into it. Pricing's table has two columns, its use of exports reading Personal against Personal and commercial; Pricing and the landing page say Supporter is not on sale yet. The license, the terms and Help say Supporter where they said Regular or Ultimate. An export's hint reads "8K comes with Supporter."
 - **No founder lifetime.** A promise with no end date, whose count of places read as pressure. Its section and meter on Pricing and the landing page (D118), the offer on the account page, the checkout, `/api/founder/*`, the Stripe webhook and the Stripe settings in `env.ts` are gone. Nothing is sold at R1, which launches free; Supporter opens once subscriptions are built (DEFERRED).
 - **No founder mark.** "Founder" read as someone who started MapKiln, and the mark needed machinery of its own. An avatar carries the staff mark alone, now the kiln's flame in the ember (`--mark-staff`), named "MapKiln staff" by its tooltip wherever it shows. In the account menu the line that said it is gone: the flame's tooltip opens to the pointer alone (`pointerOnly`), since only a menu's items take focus, and screen readers are given the words as hidden text. Admin stats lose the founder panel, and the admin area's accounts their founder tag.
 - **Grants and codes give Supporter.** The admin area's grant is Grant Supporter, for some days or for good, and a batch of codes has no tier to pick.
@@ -1500,7 +1500,7 @@ Still to do from Nico's asks: the person menu on the avatars in the editor's bar
 
 ## The site's pages redesigned (2026-12-19)
 
-Nico's picks from a live prototype on its own port, each tried with a switch (PLAN D131), after a look at bliphost.com.
+Nico's picks from a live prototype on its own port, each tried with a switch (PLAN D131).
 
 - **Bands.** Every page of the site is a run of bands across the window, the raised ground and the sunken in turn, a line between each (`site-band.svelte`). A page's head and its closing call lie on the editor's grid of dots. Graticule and contour motifs, pixel scenes of the mascot at a map and a kiln, and an ink footer were drawn and left out.
 - **Sizes.** A page's name is a step over the working pages' rather than three times their size, its sections a step under it, its text at the body size; only the landing page's headline is a step larger.
@@ -1526,18 +1526,9 @@ Nico's picks from a live prototype on its own port, each tried with a switch (PL
 - **The Sharing recording**: three people in one cloud world, filmed from Nico's window. Alex paints a new island and raises a range on it while Nico plants a forest, and Maya, a viewer, follows along with her pointer. The red notes for it and for the archipelago are gone. The hero recording stays a stand-in until the editor itself takes its place (D94).
 - **Copy** (Nico's): the plans band and the two plan cards on the landing page.
 
-## Comparison pages (2026-12-19)
+## Working offline (2026-12-19)
 
-Nico's ask, after a look at bliphost.com's compare pages (PLAN D132).
-
-**Taken out the same day** (Nico's call, PLAN D132): the three pages, the footer's Compare column and its fifth legend color are gone. The footer has four columns again, and Help lists Contact, dimmed until there is an address. `SUPPORTER_PRICE` and the offline work below stay.
-
-- **Three pages**: MapKiln vs Inkarnate, vs Wonderdraft and vs Azgaar's Fantasy Map Generator, at `/compare/inkarnate`, `/compare/wonderdraft` and `/compare/azgaar`, public and in the sitemap, and in the footer's new Compare column, keyed by a fifth legend color (`--legend-5`, violet, in both themes). A page's title is its name alone, so the site's name is not said twice.
-- **The page**, in the site's bands: the difference in a sentence and the day it was checked; how each makes a map, beside the river recording; the features in a table, a row's name over its two cells on a phone; when to choose either, the other tool first, with Start drawing; and the other tool's pages each fact was read from. A row the other tool's pages say nothing of is left out of its table.
-- **One source for each side.** MapKiln's rows read the tiers, the styles and Supporter's price (`SUPPORTER_PRICE`, now also read by Pricing and the landing page); the other tool's are dated and cited (`compare/comparisons.ts`).
 - **Offline, tested in the built app** (a guest world, the network cut once the editor was open): painting, switching styles, exporting an image and the backup file, and going to Your worlds and back all work, and strokes painted offline are there when the world is opened again. Image export and the serif and hand-lettered faces failed at first, their files fetched only at first use: once a world opens the editor now fetches the export worker's code and every face's file while the page is idle (`editor/offline.ts`, about 0.5 MB of faces once per browser). Opening or reloading a page still needs a connection (no service worker, DEFERRED). The Platforms row says editing carries on without a connection once the editor is open.
-- **To check with Nico:** the copy (a draft under D96, marked by a red note on each page); whether Wonderdraft runs on macOS (its site's requirements name Windows 10 and Ubuntu, and its platforms are an image); Inkarnate's prices, which its pricing page does not give without a browser, so its page names no amounts.
-- **Tests:** each comparison public, in the footer and titled once; the rows every comparison has, its day checked and its sources, the other tool's site first; MapKiln's side from the tiers and prices; the table's headers and rows, its layout on a phone, the sources opening in a new tab, the other comparisons, and axe in both themes; the footer's five colors in both themes and its Compare links.
 
 ## A world resized by its edges (2026-12-19)
 
@@ -1603,7 +1594,7 @@ Nico's asks through the day (PLAN D136, D137, D138).
 
 Nico's asks: read as a person wrote them, from a legal view, and say only what is needed (PLAN D92).
 
-- **Plainer and shorter.** No bold leads or numbered lists inside sections; lists stay where a policy has them (acceptable use, what is collected, the providers, the statute's elements of a notice). The draft boxes are gone; the facts only Nico has stay as red notes in the text: the legal entity, the governing law, the support address, the backups' window, where data is stored, and the designated agent.
+- **Plainer and shorter.** No bold leads or numbered lists inside sections; lists stay where a policy has them (acceptable use, what is collected, the providers, the statute's elements of a notice).
 - **Promises cut** that the law does not ask for: 90 days' notice of closing, prices held while a subscription runs, free limits never tightened, a grant's warning email, how staff open a world, telling someone before a legal order or a sale, and rights the same everywhere. They stay practice where D90 and D99 decide them.
 - **Added for the law:** who the terms are with and that using MapKiln accepts them; 13 or older where the law asks more; the license MapKiln needs to show what is shared; no review before sharing; a conspicuous warranty disclaimer, liability capped at a year's payments or US$50, indemnity and severability; who is responsible for data and on what legal bases, the profile's fields and reports of people, and transfers abroad; a counter-notice's details sent on to the notice's sender, and closing a repeat infringer's account sooner where warranted.
 - **The license** no longer forbids taking the typefaces out of a map, which their Open Font License allows; clients may use what is made for them; anything paid for is commercial use; an export follows its world owner's plan.
@@ -1966,7 +1957,7 @@ A code review and a cleanup pass over everything since the last push, 13 commits
 ## Next up
 
 1. **Supporter in Stripe's live account.** It is on sale at mapkiln.com since 2026-12-30: the live prices, the portal, the webhook (Snapshot, the five subscription events, `charge.refunded` and `charge.dispute.funds_withdrawn`) and a restricted key that writes Checkout Sessions, the customer portal and Subscriptions and reads Invoices. Nico bought it that day with a code that took everything off, was thanked, and cancelled, and each step reached the account. From Nico: Cancel the subscription as what follows the last failed retry, which no API shows.
-2. **M6b** (PLAN §8), from Nico: a read of the four policies as revised, and one from someone with a legal background; the About page, or word to drop it.
+2. **M6b** (PLAN §8), from Nico: the About page, or word to drop it.
 3. **M6b, to build:** the public pages rendered on the server if the slow line calls for it (DEFERRED); production, which is up since 2026-12-30: the app at `mapkiln.com` and the rooms at `realtime.mapkiln.com`, deployed by hand from `dev`, with their own Supabase project, bucket, Turnstile widget and sign-in apps. People sign in at `auth.mapkiln.com`, which Google shows them; `SUPABASE_URL` stays the project's own address in both Workers, since tokens name it as their issuer whatever the domain. Google has checked the brand, sign-in emails are limited to 100 an hour, and Supporter is on sale. A push to `main` deploys the web app there. The phone view is built. The starter continent is built (D119) and Help is drafted (D98): both wait for Nico's eye.
 4. **Friends testing it** (PLAN §8): Nico's friends try the tool, in place of formal checkpoints.
 5. **Catalogued for later** (DEFERRED, ideas of 2026-11-25): a globe to place and size the map on, fog of war, and the world's edges made clean, with handles to resize them.
@@ -2386,19 +2377,19 @@ A link that opens a world at a place waits (DEFERRED).
 
 ## Stripe set up, refunds, and thanks for a purchase (2026-12-25)
 
-- **Stripe** has an account for MapKiln alone, with Nico as a sole proprietor. Its sandbox serves preview: Supporter with a monthly and a yearly price, tax included, the customer portal (cancel at the period's end, switch between the prices, a switch to monthly waiting for the year's end), and the webhook, whose payload must be Snapshot. The live account has the product, the prices and the portal. Nico bought and cancelled a year on preview, and Stripe and Postgres agreed to the second.
+- **Stripe** has an account for MapKiln alone. Its sandbox serves preview: Supporter with a monthly and a yearly price, tax included, the customer portal (cancel at the period's end, switch between the prices, a switch to monthly waiting for the year's end), and the webhook, whose payload must be Snapshot. The live account has the product, the prices and the portal. Nico bought and cancelled a year on preview, and Stripe and Postgres agreed to the second.
 - **Upcoming renewals stays off.** Through Managed Payments Stripe emails before each twelfth month whatever the setting, and turned on it would email monthly subscribers every month.
 - **A refund or a disputed charge ends Supporter** (PLAN D90). Supporter had stayed on, and Stripe kept renewing the subscription. A part of a charge refunded ends nothing, nor does a bank that only asks about one.
 - **Thanks for a purchase** (PLAN D162): a dialog over Your worlds, where a buyer now comes back to, in place of a line on the account page.
 - **The word that Supporter has ended** (PLAN D162), in the same dialog, once, the next time Your worlds is opened. The account page says what stays, beside the date a cancelled plan ends.
 - **Support has an address,** support@mapkiln.com, in the footer, the terms and the privacy policy (PLAN D93). The privacy policy says where data is and for how long: 30 days in backups, as long as Cloudflare can bring a room back; error reports for 90; accounts in the United States, and each world close to where it was first opened.
-- **Nico's name is out of what a visitor is given** (PLAN D98): the terms, the landing page's labels, the notes still in red, and security.txt, which leads to support. The footer's GitHub and Changelog stay, and lead nowhere until the repository is public. Visits are counted at `stats.mapkiln.com` and error reports go to `errors.mapkiln.com`, on the same server as before. Only `/api` answers at either, so the dashboards stay at their old addresses.
+- **Visits and errors at MapKiln's own addresses.** Visits are counted at `stats.mapkiln.com` and error reports go to `errors.mapkiln.com`, on the same server as before. Only `/api` answers at either, so the dashboards stay at their old addresses.
 - **"Invented worlds"** in place of "invented places", in the footer and the home page's summary.
 - **Tests:** a refund and a dispute ending the subscription in Stripe and here, sent once or twice, for one already cancelled, and leaving alone a part refunded, another payment and a subscription that names no account; the payment followed to its subscription; the dialog confirmed, waiting and late, closed by its button and by Escape, its confetti thrown once and not where motion is unwanted, with axe in both themes; the confetti's motion as properties; the end told once, again only for another end, to each account in a shared browser, and not while Supporter runs, to someone who never had it or long after; end to end, a buyer thanked once with the page's limits brought up to date, a guest at the same address not, and the end told once.
 
 ## Copyright complaints by email (2026-12-25)
 
-The public notice form, strikes and counter-notices were more than a site this small needs, so they are gone (PLAN D92).
+The public notice form, strikes and counter-notices are gone (PLAN D92).
 
 - **For everyone.** The copyright page says what a complaint should include and gives the support address. The report dialog shows the same address when someone chooses Copyright infringement. An owner whose world was taken down is told to write to support if it was a mistake, in the email and in the share settings.
 - **For staff.** The Flags page has a Take down a world button, which takes the world's link and a reason, so a world nobody has flagged can be taken down after a complaint by email. There is one kind of takedown. Staff close the account of someone who keeps infringing by suspending it, as for any other reason.
