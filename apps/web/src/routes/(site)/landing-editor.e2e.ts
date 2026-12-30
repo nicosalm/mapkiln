@@ -19,14 +19,18 @@ const EAST = [
 ];
 const WHEEL_PX = 400;
 
-async function openLanding(page: Page, waitUntil: 'load' | 'commit' = 'load') {
-	await page.setViewportSize(LAPTOP);
-	await page.goto('/', { waitUntil });
+/** The landing page's editor, once it has opened: the still goes as it draws its own map. */
+async function openedEditor(page: Page) {
 	const frame = page.getByRole('figure').first();
-	// The still goes once the editor has drawn its own map.
 	await expect(frame.locator('canvas')).toBeVisible();
 	await expect(frame.locator('img')).toHaveCount(0);
 	return frame;
+}
+
+async function openLanding(page: Page, waitUntil: 'load' | 'commit' = 'load') {
+	await page.setViewportSize(LAPTOP);
+	await page.goto('/', { waitUntil });
+	return openedEditor(page);
 }
 
 test('a visitor paints on the landing page’s map and takes the world to the editor', async ({
@@ -124,6 +128,20 @@ test('the wheel over the landing page’s map scrolls the page, and zooms the ma
 	await page.mouse.wheel(0, -WHEEL_PX);
 	await expect(zoom).not.toHaveText(opening ?? '');
 	expect(await page.evaluate(() => window.scrollY)).toBe(0);
+});
+
+// Regression: "Opening the editor" stood for good whenever the page was come back to.
+test('the landing page’s editor opens again when the page is left and come back to by its links', async ({
+	page,
+}) => {
+	await openLanding(page);
+	const bar = page.getByRole('banner');
+	for (let visit = 0; visit < 2; visit++) {
+		await bar.locator('a[href="/pricing"]').click();
+		await expect(page).toHaveURL(/\/pricing$/);
+		await bar.locator('a[href="/"]').click();
+		await openedEditor(page);
+	}
 });
 
 // Regression: the editor waited for the window to load, which waits for the analytics script, so

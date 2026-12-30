@@ -54,7 +54,7 @@ export const AREA_OPTION_KEYS = ['1', '2', '3', '4', '5', '6', '7', '8', '9'] as
 
 const MAC_PLATFORM = /Mac|iPhone|iPad/;
 
-function isMac(): boolean {
+export function isMac(): boolean {
 	return typeof navigator !== 'undefined' && MAC_PLATFORM.test(navigator.platform);
 }
 

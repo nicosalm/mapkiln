@@ -26,11 +26,9 @@
 		KEY_POINTER_LEAP_PX,
 		KEY_POINTER_STEP_PX,
 		MOUSE_PRESSURE,
-		MOUSE_WHEEL_MIN_DELTA,
 		POINTED_AGAIN_MS,
 		SNAP_RING_GAP_PX,
 		SNAP_RING_WIDTH_PX,
-		WHEEL_ZOOM_SENSITIVITY,
 	} from './config';
 	import EdgeHandles from './edge-handles.svelte';
 	import type { Editor } from './editor.svelte';
@@ -52,6 +50,7 @@
 	import TappedThing from './tapped-thing.svelte';
 	import { toolAims, toolBrushes, toolById, toolNoun, toolTakesKeys } from './tools';
 	import { clearMiddle, type Point, panBy, screenToWorld, worldToScreen } from './view';
+	import { Wheel } from './wheel';
 
 	let {
 		editor,
@@ -308,6 +307,7 @@
 	}
 
 	const pinch = new Pinch();
+	const wheel = new Wheel();
 	/** Where a finger tapped what is selected. Nothing once the mouse is used. */
 	let tapped = $state.raw<Point>();
 	/** Where and when a finger last tapped the map, to tell a double tap. */
@@ -766,15 +766,12 @@
 	}
 
 	function onWheel(event: WheelEvent): void {
-		if (!wheelZooms && !event.ctrlKey && !event.metaKey) return;
+		const step = wheel.turn(event);
+		const asked = step.kind === 'zoom' && step.asked;
+		if (!wheelZooms && !asked) return;
 		event.preventDefault();
-		const isMouseWheel =
-			event.deltaX === 0 && Number.isInteger(event.deltaY) && Math.abs(event.deltaY) >= MOUSE_WHEEL_MIN_DELTA;
-		if (event.ctrlKey || event.metaKey || isMouseWheel) {
-			editor.zoomBy(Math.exp(-event.deltaY * WHEEL_ZOOM_SENSITIVITY), localPoint(event));
-		} else {
-			editor.view = panBy(editor.view, -event.deltaX, -event.deltaY, editor.bounds, editor.viewport);
-		}
+		if (step.kind === 'zoom') editor.zoomBy(step.factor, localPoint(event));
+		else editor.view = panBy(editor.view, step.byPx.x, step.byPx.y, editor.bounds, editor.viewport);
 	}
 
 	/** The world's open sea in a scheme, as the style's palette names it: the world's own style until a scene has one. */
@@ -913,7 +910,11 @@
 	$effect(() => {
 		const { typeface } = editor;
 		const held = editor.faces;
-		if (held && FACE_STYLES.every((style) => held.has(faceIdOf(typeface, style)))) return;
+		if (held && FACE_STYLES.every((style) => held.has(faceIdOf(typeface, style)))) {
+			// An editor that is kept, as the landing page's is, has read them for a canvas before this one.
+			settled.faces = true;
+			return;
+		}
 		// Asked for again with each map until read: a read that failed is tried once more.
 		editor.scene;
 		let gone = false;
