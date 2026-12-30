@@ -35,7 +35,7 @@ The app draws the wordmark and the kiln inline, from `apps/web/src/lib/component
 
 Contrast: ink on paper 15.1 to 1, ember on paper 3.6 to 1, ember on ink 4.2 to 1. Ember passes the 3 to 1 needed for graphics and not the 4.5 to 1 needed for text, so it is never used for words.
 
-In Stripe's branding settings, the brand color is ink, the accent color is the accent above, the logo is `logotype-small-reversed.png` where the page behind it is ink and `logotype-small.png` where it is white, and the icon is `profile-ink.png`.
+In Stripe's branding settings, the brand color is ink, the accent color is the accent above, the logo is `logotype-small-reversed.png` where the page behind it is ink and `logotype-small.png` where it is white, and the icon is `profile-ink.png`. Supporter's own picture is `supporter-ink.png` (480 by 480), the mascot on ink, cropped from `discord-icon-ink.png` so that each of its pixels falls on two of the screen's at the 48 Stripe draws it.
 
 ## Use
 
