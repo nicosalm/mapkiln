@@ -1,6 +1,6 @@
 // Where staff are told of reports, set in the admin area. It is kept in R2 and not beside the other
 // settings in Postgres: it is a person's address, which a report's own request must read, and there
-// only the service role could, which no route but the admin area's may use (CLAUDE.md). No route
+// only the service role could, which no route but the admin area's may use (docs/architecture.md). No route
 // serves the object.
 import { z } from 'zod';
 

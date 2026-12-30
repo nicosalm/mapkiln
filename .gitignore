@@ -18,3 +18,9 @@ Thumbs.db
 !.env.test
 vite.config.ts.timestamp-*
 .dev.vars
+
+# AI tools' own settings
+.agents
+.claude
+.mcp.json
+skills-lock.json

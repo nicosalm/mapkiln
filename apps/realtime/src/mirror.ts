@@ -1,5 +1,5 @@
 // What the room writes to Postgres with the secret key, one of the three places it is used
-// (CLAUDE.md, Admin & entitlements): a world's size and last change (DATA_MODEL §8), and the
+// (docs/architecture.md): a world's size and last change (DATA_MODEL §8), and the
 // versions the room keeps of it.
 import { versionObject } from '@map/sync';
 import { reportFailure } from './error-reports';

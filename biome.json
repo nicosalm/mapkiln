@@ -128,7 +128,7 @@
 								"patterns": [
 									{
 										"group": ["**/server/admin/service*"],
-										"message": "The service role is for the admin area's server code and the Stripe webhook alone (CLAUDE.md, Admin)."
+										"message": "The service role is for the admin area's server code and the Stripe webhook alone (docs/architecture.md)."
 									}
 								]
 							}

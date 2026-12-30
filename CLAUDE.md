@@ -133,5 +133,6 @@ Quality bar: in-depth and high quality. Cut scope by deferring (and logging the 
 
 ## Process
 
+- **Docs:** `docs/` is written for people and `docs/claude/` for AI tools. Nobody should need `docs/claude/` to run, understand or release MapKiln: when a change alters any of that, update the page in `docs/`, and keep it short and current. No audits, handoffs or session notes in the repo.
 - Update PLAN/DATA_MODEL when a decision changes. Log anything postponed in DEFERRED.md.
-- Judge rendering as sleek, professional cartography. `docs/reference/own-ink-map.jpeg` is one inspiration, not the target; don't overfit to it.
+- Judge rendering as sleek, professional cartography.

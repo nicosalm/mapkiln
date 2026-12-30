@@ -1,6 +1,6 @@
 -- Helpers every database test uses, kept in a schema of their own in the local database only.
 -- Tests make their own accounts and worlds with fresh ids and look only at those, so they pass on
--- a database full of other tests' data (CLAUDE.md, Tests).
+-- a database full of other tests' data (docs/development.md).
 begin;
 create extension if not exists pgtap with schema extensions;
 create schema if not exists tests;
