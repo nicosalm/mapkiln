@@ -41,7 +41,9 @@ jobs:
       - run: supabase start --exclude realtime,storage-api,imgproxy,mailpit,postgres-meta,studio,edge-runtime,logflare,vector,supavisor
       - run: cp .dev.vars.example .dev.vars
         working-directory: apps/web
-      - run: pnpm --filter web test:e2e --shard=${{ matrix.shard }}/${{ strategy.job-total }}
+      # `--fully-parallel` deals the tests out one by one: whole files would put the editor's, which take
+      # the longest, all in one part.
+      - run: pnpm --filter web test:e2e --fully-parallel --shard=${{ matrix.shard }}/${{ strategy.job-total }}
       - if: failure()
         uses: actions/upload-artifact@v7
         with:
