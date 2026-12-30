@@ -11,11 +11,11 @@ function settings(body: unknown) {
 describe('enabled sign-in methods', () => {
 	it('offers the providers and passkeys Supabase has turned on, and no others', async () => {
 		const fetcher = settings({
-			external: { google: false, github: true, email: true, apple: true },
+			external: { google: false, discord: true, github: true, email: true, apple: true },
 			passkeys_enabled: true,
 		});
 		expect(await enabledMethods(CONFIG, fetcher)).toEqual({
-			providers: ['github'],
+			providers: ['discord', 'github'],
 			passkey: true,
 			email: true,
 		});

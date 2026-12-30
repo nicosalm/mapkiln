@@ -11,7 +11,7 @@
 	import PolicySection from '#lib/components/site/policy-section.svelte';
 	import { PUBLIC_PAGE_WORDS, pageTitle, SUPPORT_HREF } from '#lib/components/site/site.js';
 
-	const UPDATED = '2026-12-25';
+	const UPDATED = '2026-12-30';
 	const SECTIONS = [
 		{ id: 'collects', label: 'What MapKiln collects' },
 		{ id: 'uses', label: 'How it is used' },
@@ -45,7 +45,7 @@
 		<ul>
 			<li>
 				your email address, display name and username, the photo, bio and website you add to your profile, how you sign in,
-				and when the account was created and last used (if you sign in with Google or GitHub, MapKiln receives the name
+				and when the account was created and last used (if you sign in with Google, Discord or GitHub, MapKiln receives the name
 				that provider holds for you);
 			</li>
 			<li>
@@ -98,7 +98,7 @@
 			<li>Cloudflare, for hosting, storage, email and the check for bots;</li>
 			<li>Supabase, for the database and signing in;</li>
 			<li>Stripe, for payments;</li>
-			<li>Google or GitHub, if you sign in with one of them.</li>
+			<li>Google, Discord or GitHub, if you sign in with one of them.</li>
 		</ul>
 		<p>
 			MapKiln may also disclose data when the law requires it, to protect its rights or its users, or as part of a sale or

@@ -24,6 +24,7 @@
 		type SavedProfile,
 	} from '#lib/account/settings.svelte.js';
 	import { signInHref } from '#lib/account/sign-in.js';
+	import { PROVIDER_NAMES } from '#lib/account/sign-in-methods.js';
 	import { holdSignOut, signOut } from '#lib/account/sign-out.js';
 	import { SUBSCRIBED_HINT } from '#lib/billing/supporter.js';
 	import AccountData from '#lib/components/account/account-data.svelte';
@@ -54,7 +55,7 @@
 	import { beforeNavigate, goto } from '$app/navigation';
 	import { page } from '$app/state';
 
-	const PROVIDER_NAMES: Record<string, string> = { google: 'Google', github: 'GitHub', email: 'Code by email' };
+	const WAY_NAMES: Record<string, string> = { ...PROVIDER_NAMES, email: 'Code by email' };
 	/** Marks the way the session in this browser was signed in. */
 	const SIGNED_IN_HERE = 'Signed in here';
 	/** Why Save changes does nothing: every field holds what is saved. */
@@ -353,7 +354,7 @@
 						<div class="flex items-center gap-3">
 							<SignInWayIcon way={identity.provider} />
 							<div class="flex flex-col">
-								<span class="font-medium">{PROVIDER_NAMES[identity.provider] ?? identity.provider}</span>
+								<span class="font-medium">{WAY_NAMES[identity.provider] ?? identity.provider}</span>
 								{#if identity.email}<span class="text-fg-muted text-xs">{identity.email}</span>{/if}
 							</div>
 						</div>
