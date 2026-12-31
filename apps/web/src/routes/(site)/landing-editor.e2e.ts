@@ -1,6 +1,7 @@
 // The editor on the landing page (PLAN D136): painted on where a screen holds it, taken to the
 // editor as a world of the visitor's own, and set in a page that the wheel still scrolls.
 import { expect, type Page, test } from '@playwright/test';
+import { withoutWebGL } from '../../lib/testing/without-webgl';
 
 const LAPTOP = { width: 1440, height: 900 };
 /** A stroke across the frame's open sea, in shares of the frame from its top left corner. */
@@ -18,6 +19,8 @@ const EAST = [
 	{ x: 0.52, y: 0.14 },
 ];
 const WHEEL_PX = 400;
+/** The map's engine, which runs in a script of its own. */
+const ENGINE_SCRIPT = /\/engine\.worker[^/]*\.js$/;
 
 /** The landing page's editor, once it has opened: the still goes as it draws its own map. */
 async function openedEditor(page: Page) {
@@ -142,6 +145,33 @@ test('the landing page’s editor opens again when the page is left and come bac
 		await bar.locator('a[href="/"]').click();
 		await openedEditor(page);
 	}
+});
+
+// Regression: "Opening the editor" stood for good over controls that did nothing.
+test('the landing page says that its editor could not be opened, and opens it once reloaded', async ({
+	page,
+}) => {
+	await page.setViewportSize(LAPTOP);
+	await page.route(ENGINE_SCRIPT, (route) => route.abort());
+	await page.goto('/');
+	const frame = page.getByRole('figure').first();
+	await expect(frame.getByRole('alert')).toHaveText('Could not open the editor.');
+	await page.unroute(ENGINE_SCRIPT);
+	await frame.getByRole('button', { name: 'Reload the page' }).click();
+	await openedEditor(page);
+});
+
+// Regression: the map was an open sea with a few marks on it, and nothing said why.
+test('the landing page says that a browser without WebGL cannot draw the map, over a picture of it', async ({
+	page,
+}) => {
+	await withoutWebGL(page);
+	await page.setViewportSize(LAPTOP);
+	await page.goto('/');
+	const frame = page.getByRole('figure').first();
+	await expect(frame.getByRole('alert')).toContainText('This browser cannot draw the map.');
+	await expect(frame.locator('img')).toBeVisible();
+	await expect(frame.locator('canvas')).toHaveCount(0);
 });
 
 // Regression: the editor waited for the window to load, which waits for the analytics script, so

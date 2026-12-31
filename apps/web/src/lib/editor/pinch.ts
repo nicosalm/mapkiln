@@ -1,3 +1,4 @@
+import { WHEEL_ZOOM_SENSITIVITY } from './config';
 import type { Point } from './view';
 
 /** How a pointer event names a finger. */
@@ -64,5 +65,38 @@ export class Pinch {
 	up(pointerId: number): void {
 		this.#down.delete(pointerId);
 		if (this.#down.size === 0) this.#pair = undefined;
+	}
+}
+
+/**
+ * What Safari on a Mac gives of a pinch on a trackpad, where other browsers turn the wheel: events of
+ * its own, which are no standard. It magnifies the whole page unless they are taken.
+ */
+export interface GestureInput {
+	readonly type: string;
+	/** How far apart the fingers are, as a share of where the pinch began. */
+	readonly scale: number;
+	readonly clientX: number;
+	readonly clientY: number;
+}
+
+export const GESTURES = ['gesturestart', 'gesturechange', 'gestureend'] as const;
+
+/** Whether a trackpad's pinch comes as those events. A touch screen's do too, and `Pinch` follows its fingers. */
+export const pinchesByGesture = (): boolean =>
+	'GestureEvent' in globalThis && navigator.maxTouchPoints === 0;
+
+/** What Chrome and Firefox make of a pinch: the wheel turned this far each time it grows e times. */
+const WHEELED_PX = 100;
+
+/** A pinch in Safari, that zooms the map as far as the same pinch does in other browsers. */
+export class TrackpadPinch {
+	#scale = 1;
+
+	/** How many times closer an event of it brings the map. */
+	factor({ type, scale }: GestureInput): number {
+		const before = type === 'gesturestart' ? scale : this.#scale;
+		this.#scale = scale;
+		return (scale / before) ** (WHEELED_PX * WHEEL_ZOOM_SENSITIVITY);
 	}
 }

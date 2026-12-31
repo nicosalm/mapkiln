@@ -1458,6 +1458,26 @@ describe('the open sea', () => {
 		expect([...pixel.slice(0, 3)]).not.toEqual([0, 0, 0]);
 	});
 
+	it('does not start with the first version of WebGL alone, which has not what the terrain is drawn with', async () => {
+		const host = document.createElement('div');
+		const { prototype } = HTMLCanvasElement;
+		const own = prototype.getContext;
+		const getContext: (this: HTMLCanvasElement, kind: string) => unknown = own;
+		prototype.getContext = function (this: HTMLCanvasElement, kind: string) {
+			return kind === 'webgl2' ? null : getContext.call(this, kind);
+		} as typeof own;
+		try {
+			const started = await MapRenderer.create(host, 0).then(
+				() => true,
+				() => false,
+			);
+			expect(started).toBe(false);
+			expect(host.children).toHaveLength(0);
+		} finally {
+			prototype.getContext = own;
+		}
+	});
+
 	it('leaves nothing bound to what it destroys when the renderer goes', async () => {
 		const own = document.createElement('div');
 		own.style.width = `${CANVAS_PX}px`;

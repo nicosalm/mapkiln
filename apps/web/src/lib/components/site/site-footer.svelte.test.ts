@@ -2,12 +2,15 @@
 import '../../../routes/layout.css';
 import { SITE } from '@map/shared';
 import axe from 'axe-core';
-import { afterEach, describe, expect, it, onTestFinished } from 'vitest';
+import { afterEach, describe, expect, it, onTestFinished, vi } from 'vitest';
 import { page, userEvent } from 'vitest/browser';
 import { render } from 'vitest-browser-svelte';
 import { keyboardBefore } from '../../testing/keyboard';
 import { DISCORD_PATH, type SiteLinkGroup, WORLDS_PATH } from './site';
 import SiteFooter from './site-footer.svelte';
+
+// Vitest's browser has none of SvelteKit's settings.
+vi.mock('$app/env/public', () => ({ TURNSTILE_SITE_KEY: undefined }));
 
 const DARK_CLASS = 'dark';
 const GROUPS: SiteLinkGroup[] = [
@@ -19,7 +22,7 @@ const GROUPS: SiteLinkGroup[] = [
 	},
 	{ label: 'Legal', links: [] },
 ];
-const PAGES = GROUPS.flatMap((group) => group.links);
+const PAGES = GROUPS.flatMap((group) => group.links).filter((link) => 'href' in link);
 
 /** The footer at the foot of a page, as the site's layout holds it. */
 async function shown(groups?: readonly SiteLinkGroup[]) {
@@ -57,14 +60,25 @@ describe('site footer', () => {
 		await expect
 			.element(nav.getByRole('link', { name: 'GitHub (opens in a new tab)' }))
 			.toHaveAttribute('href', SITE.repository);
-		await expect
-			.element(nav.getByRole('link', { name: 'Contact' }))
-			.toHaveAttribute('href', `mailto:${SITE.support}`);
 		await expect.element(nav.getByRole('link', { name: 'Help' })).toHaveAttribute('href', '/help');
 		await expect
 			.element(nav.getByRole('link', { name: 'Terms' }))
 			.toHaveAttribute('href', '/terms');
 	});
+
+	it.each(['Contact', 'Feedback'])(
+		'opens a form from %s, and returns the keyboard to it once closed',
+		async (label) => {
+			await shown();
+			const entry = footer().getByRole('button', { name: label });
+			await entry.click();
+			const dialog = page.getByRole('dialog', { name: label });
+			await expect.element(dialog.getByLabelText('Message')).toHaveFocus();
+			await userEvent.keyboard('{Escape}');
+			await expect.element(dialog).not.toBeInTheDocument();
+			await expect.element(entry).toHaveFocus();
+		},
+	);
 
 	it('lists the site’s pages in labelled columns, leaving out a group with none, another site’s opening in a new tab', async () => {
 		await shown(GROUPS);

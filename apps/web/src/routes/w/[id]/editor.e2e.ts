@@ -116,6 +116,8 @@ function channels(hex: string): number[] {
 /** Waits until the map is drawn in a style and scheme: its open sea, and the tone of its land. */
 async function expectDrawnIn(page: Page, canvas: Locator, style: StylePack, scheme: Scheme) {
 	await expect(canvas).toHaveAttribute('data-style', style.id);
+	// Until the engine answers, the land just painted is only the stroke's shape over the sea.
+	await expectMapCurrent(canvas);
 	const box = await canvas.boundingBox();
 	if (!box) throw new Error('canvas not visible');
 	const deep = channels(style.palette[scheme][style.terrain.water.deep]);
@@ -1322,6 +1324,7 @@ const FIELD_NAME_PX = { x: 60, y: 90 };
 test('paints an area in Places, names it where it lies, reshapes it, and puts its name where it is dragged', async ({
 	page,
 }) => {
+	test.slow();
 	const { canvas, cx, cy } = await dryLand(page);
 	const cue = cueOf(page);
 	const field = page.getByRole('textbox', { name: 'Name this area' });

@@ -178,6 +178,7 @@ import { type FlagLook, sameLook } from './flags';
 import { flightBetween, shareOfLongest } from './flight';
 import { type Subject, viewOfSubject } from './framing';
 import { readGridShown, saveGridShown } from './grid';
+import { type InputDevice, readInputDevice, saveInputDevice } from './input-device';
 import { constrainToAngles, type Measurement, measuredMeters } from './measure';
 import {
 	isArea,
@@ -885,6 +886,8 @@ export class Editor {
 	measuring = $state(false);
 	/** Whether the alignment grid is drawn over the map; remembered per browser. */
 	gridShown = $state(readGridShown());
+	/** What the wheel over the map is taken for; remembered per browser. */
+	inputDevice = $state(readInputDevice());
 	/**
 	 * The brush sizes the user chose: one for the brushes that paint, and one for the tool that
 	 * draws routes, whose band is room to find a way in.
@@ -1011,6 +1014,8 @@ export class Editor {
 	 * world as it stands. What a wait is counted from.
 	 */
 	waitingSince = $state<number>();
+	/** Whether the world's first map could not be drawn: there is nothing to show of it. */
+	undrawn = $state(false);
 	/** Increments on every change to `layers`. */
 	revision = $state(0);
 	/** Revision that `scene` reflects. */
@@ -4234,6 +4239,11 @@ export class Editor {
 		saveGridShown(this.gridShown);
 	}
 
+	chooseInputDevice(device: InputDevice): void {
+		this.inputDevice = device;
+		saveInputDevice(device);
+	}
+
 	/** Steps from the size that paints, so every press visibly changes the brush. */
 	resizeBrush(direction: 1 | -1): void {
 		if (direction > 0 ? !this.canGrowBrush : !this.canShrinkBrush) return;
@@ -4642,7 +4652,8 @@ export class Editor {
 		} catch (error) {
 			console.error('Drawing the map failed', error);
 			tellFailure(error, 'drawing the map');
-			if (!this.#destroyed && !this.#deriveFailed)
+			if (!this.scene) this.undrawn = true;
+			else if (!this.#destroyed && !this.#deriveFailed)
 				notify.error(MAP_NOT_DRAWN.title, { description: MAP_NOT_DRAWN.description });
 			this.#deriveFailed = true;
 		} finally {

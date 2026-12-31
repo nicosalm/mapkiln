@@ -29,6 +29,16 @@ test('leads to Help, which names each tool with its key and lists the editor’s
 	).toBeVisible();
 });
 
+test('sends feedback to support from the form it opens', async ({ page }) => {
+	await page.goto(SITE_PAGE);
+	await page.getByRole('contentinfo').getByRole('button', { name: 'Feedback' }).click();
+	const form = page.getByRole('dialog', { name: 'Feedback' });
+	await form.getByLabel('Message').fill('More trees');
+	await form.getByRole('button', { name: 'Send feedback' }).click();
+	await expect(page.getByText('Feedback sent')).toBeVisible();
+	await expect(form).toBeHidden();
+});
+
 /** Long enough for the mascot's flame to sway through a frame or two (it sways through four in 560 ms). */
 const SWAY_WATCH_MS = 300;
 const WATCHES = 4;

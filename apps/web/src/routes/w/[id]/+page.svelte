@@ -530,6 +530,13 @@
 		if (current.status === 'ready' && current.editor.readOnly) current.editor.stage = 'view';
 	});
 
+	// Without its first map there is nothing of the world to work on.
+	$effect(() => {
+		if (current.status !== 'ready' || !current.editor.undrawn) return;
+		current.editor.destroy();
+		current = openFailure(undefined);
+	});
+
 	/** Never while the map waits for its own files, nor for a phone, which cannot export. */
 	function fetchAhead() {
 		if (editorFits.current) void fetchAheadForOffline();

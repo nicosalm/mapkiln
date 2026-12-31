@@ -7,6 +7,9 @@
 <script lang="ts">
 	import ArrowUpRightIcon from '@lucide/svelte/icons/arrow-up-right';
 	import { SITE } from '@map/shared';
+	import { CHECK_CONNECTION } from '../../failures';
+	import { notify } from '../../notify';
+	import type { SupportKind } from '../../support/support';
 	import Ember from '../brand/ember.svelte';
 	import Wordmark, { WORDMARK } from '../brand/wordmark.svelte';
 	import DiscordMark from '../brands/discord-mark.svelte';
@@ -24,6 +27,25 @@
 	/** What MapKiln is: the landing page's first sentence. */
 	const WHAT = `${PUBLIC_PAGE_WORDS[HOME_PATH].summary.split('. ')[0]}.`;
 	const NEW_TAB = '(opens in a new tab)';
+	const LINK = `text-fg-muted hover:text-fg inline-flex items-center gap-0.5 transition-colors ${FOCUS}`;
+
+	/** The form is read as someone comes to an entry that opens it, so a page loads none of it. */
+	const readForm = () => import('../../support/support-dialog.svelte');
+	const readAhead = () => void readForm().catch(() => undefined);
+	let SupportDialog = $state.raw<Awaited<ReturnType<typeof readForm>>['default']>();
+	let formKind = $state<SupportKind>('contact');
+	let formOpen = $state(false);
+
+	async function openForm(kind: SupportKind) {
+		try {
+			SupportDialog = (await readForm()).default;
+			formKind = kind;
+			formOpen = true;
+		} catch (error) {
+			console.error('Reading the support form failed', error);
+			notify.error('Could not open the form', { description: CHECK_CONNECTION });
+		}
+	}
 </script>
 
 <footer class="bg-surface relative mt-12 border-t">
@@ -59,18 +81,29 @@
 						<ul class="flex flex-col gap-2 text-sm">
 							{#each group.links as link (link.label)}
 								<li>
-									<a
-										href={link.href}
-										target={link.external ? '_blank' : undefined}
-										rel={link.external ? 'noopener noreferrer' : undefined}
-										class="text-fg-muted hover:text-fg inline-flex items-center gap-0.5 transition-colors {FOCUS}"
-									>
-										{link.label}
-										{#if link.external}
-											<ArrowUpRightIcon class="size-3" />
-											<span class="sr-only">{NEW_TAB}</span>
-										{/if}
-									</a>
+									{#if 'form' in link}
+										<button
+											type="button"
+											aria-haspopup="dialog"
+											class={LINK}
+											onpointerenter={readAhead}
+											onfocus={readAhead}
+											onclick={() => void openForm(link.form)}>{link.label}</button
+										>
+									{:else}
+										<a
+											href={link.href}
+											target={link.external ? '_blank' : undefined}
+											rel={link.external ? 'noopener noreferrer' : undefined}
+											class={LINK}
+										>
+											{link.label}
+											{#if link.external}
+												<ArrowUpRightIcon class="size-3" />
+												<span class="sr-only">{NEW_TAB}</span>
+											{/if}
+										</a>
+									{/if}
 								</li>
 							{/each}
 						</ul>
@@ -83,3 +116,5 @@
 		<p class="{SITE_COLUMN} text-fg-muted py-4 text-xs">© {year} {SITE.name}</p>
 	</div>
 </footer>
+
+{#if SupportDialog}<SupportDialog bind:open={formOpen} kind={formKind} />{/if}

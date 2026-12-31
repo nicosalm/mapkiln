@@ -37,11 +37,11 @@ Preview and production share nothing but the services that count visits and coll
 
 What is not secret is in each Worker's `wrangler.jsonc`. Secrets are set once and kept by every deploy.
 
-| Where                   | Secret                                                                                                                              |
-| ----------------------- | ----------------------------------------------------------------------------------------------------------------------------------- |
-| App                     | `SUPABASE_SECRET_KEY`, `SEND_EMAIL_HOOK_SECRET`, `ADMIN_USER_IDS`, `STRIPE_SECRET_KEY`, `STRIPE_WEBHOOK_SECRET`, `MODERATION_EMAIL` |
-| Realtime Worker         | `SUPABASE_SECRET_KEY`, `ROOM_REFRESH_SECRET`                                                                                        |
-| Supabase's Vault        | `realtime_url`, `room_refresh_secret` (the same as `ROOM_REFRESH_SECRET`)                                                           |
-| Each GitHub environment | `CLOUDFLARE_API_TOKEN`, `SUPABASE_ACCESS_TOKEN`                                                                                     |
+| Where                   | Secret                                                                                                                                                      |
+| ----------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| App                     | `SUPABASE_SECRET_KEY`, `SEND_EMAIL_HOOK_SECRET`, `ADMIN_USER_IDS`, `STRIPE_SECRET_KEY`, `STRIPE_WEBHOOK_SECRET`, `MODERATION_EMAIL`, `TURNSTILE_SECRET_KEY` |
+| Realtime Worker         | `SUPABASE_SECRET_KEY`, `ROOM_REFRESH_SECRET`                                                                                                                |
+| Supabase's Vault        | `realtime_url`, `room_refresh_secret` (the same as `ROOM_REFRESH_SECRET`)                                                                                   |
+| Each GitHub environment | `CLOUDFLARE_API_TOKEN`, `SUPABASE_ACCESS_TOKEN`                                                                                                             |
 
 Set one of a Worker's with `pnpm exec wrangler secret put <NAME> --name <worker>`.

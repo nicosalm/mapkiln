@@ -1,5 +1,6 @@
-import { describe, expect, it, onTestFinished } from 'vitest';
+import { describe, expect, it, onTestFinished, vi } from 'vitest';
 import { immediateEngine } from '../../testing/test-world';
+import { keepDemoWorld } from '../../worlds/demo';
 import { demoEditor } from './demo-editor.svelte';
 import { OPENING_EDITOR } from './landing-editor';
 
@@ -42,10 +43,10 @@ describe('the landing page’s world', () => {
 
 describe('the landing page’s editor on a second visit', () => {
 	/** The editor as the page opens it on a visit, in a component of its own that goes when the page is left. */
-	function visit() {
+	function visit(engine = immediateEngine) {
 		let editor: ReturnType<typeof demoEditor> | undefined;
 		const leave = $effect.root(() => {
-			editor = demoEditor(immediateEngine);
+			editor = demoEditor(engine);
 		});
 		if (!editor) throw new Error('the page has no editor');
 		return { editor, leave };
@@ -68,5 +69,23 @@ describe('the landing page’s editor on a second visit', () => {
 		expect(editor.canUndo).toBe(true);
 		editor.undo();
 		expect(editor.canUndo).toBe(false);
+	});
+
+	it('tries again where the first visit could draw no map', async () => {
+		const quiet = vi.spyOn(console, 'error').mockImplementation(() => {});
+		onTestFinished(() => quiet.mockRestore());
+		// The world of the visits before is drawn: this one starts as the page does in a new tab.
+		await keepDemoWorld();
+		const first = visit(
+			Object.assign(Object.create(immediateEngine), {
+				derive: () => Promise.reject(new Error('The engine did not start')),
+			}),
+		);
+		await expect.poll(() => first.editor.undrawn).toBe(true);
+		first.leave();
+		const { editor, leave } = visit();
+		onTestFinished(leave);
+		await expect.poll(() => editor.sceneRevision).toBe(editor.revision);
+		expect(editor.undrawn).toBe(false);
 	});
 });

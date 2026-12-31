@@ -82,6 +82,23 @@ describe('keys dialog', () => {
 		},
 	);
 
+	it('takes the wheel for the device chosen under the keys, by the keyboard too, and remembers it', async () => {
+		onTestFinished(() => localStorage.removeItem('mapkiln:input-device'));
+		const editor = await shown();
+		const choice = (name: string) => dialog().getByRole('radio', { name, exact: true });
+		await expect.element(choice('Automatic')).toBeChecked();
+		await choice('Trackpad').click();
+		await expect.element(choice('Trackpad')).toBeChecked();
+		expect(editor.inputDevice).toBe('trackpad');
+		expect(new Editor(testWorld(), immediateEngine).inputDevice).toBe('trackpad');
+		await userEvent.keyboard('{ArrowLeft}{Enter}');
+		expect(editor.inputDevice).toBe('mouse');
+		// Pressed again it stays chosen: the wheel is always taken for something.
+		await choice('Mouse').click();
+		await expect.element(choice('Mouse')).toBeChecked();
+		expect((await axe.run(document.body)).violations).toEqual([]);
+	});
+
 	it('leads to Help in a tab of its own, and closes on Escape', async () => {
 		await shown();
 		const help = dialog().getByRole('link', { name: 'Help' });

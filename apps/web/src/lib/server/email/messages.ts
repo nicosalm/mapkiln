@@ -2,6 +2,8 @@
 // text and HTML; every name a person chose is escaped before it goes into the HTML.
 import { SITE } from '@map/shared';
 import { z } from 'zod';
+import { profileHref } from '../../gallery/profile';
+import type { SupportKind } from '../../support/support';
 
 export const SENDER = { email: `no-reply@${SITE.domain}`, name: SITE.name } as const;
 
@@ -10,6 +12,8 @@ export interface OutgoingEmail {
 	subject: string;
 	text: string;
 	html: string;
+	/** Who a reply goes to, where it is not the sender. */
+	replyTo?: string;
 }
 
 function escapeHtml(text: string): string {
@@ -158,6 +162,60 @@ export function takedownEmail(takedown: {
 		subject: oneLine(`“${takedown.worldName}” was taken down`),
 		text: `${lines((text) => text).join('\n\n')}\n`,
 		html: page(lines(escapeHtml)),
+	};
+}
+
+const SUPPORT_SUBJECTS: Record<SupportKind, string> = { contact: 'Message', feedback: 'Feedback' };
+/** The label an issue opened from feedback carries. */
+const FEEDBACK_LABEL = 'feedback';
+/** GitHub refuses an address much over 8,000 characters; a longer message is cut in the issue and whole in the email. */
+const ISSUE_QUERY_MAX_LENGTH = 6_000;
+/** How much of a message too long for an issue is kept at each cut, until it fits. */
+const KEPT_A_CUT = 0.9;
+
+/** GitHub's form for a new issue, filled in with feedback and naming no one: the repository's issues may be public. */
+function feedbackIssueLink(message: string): string {
+	const query = (body: string) => new URLSearchParams({ labels: FEEDBACK_LABEL, body }).toString();
+	const characters = [...message];
+	while (query(characters.join('')).length > ISSUE_QUERY_MAX_LENGTH)
+		characters.length = Math.floor(characters.length * KEPT_A_CUT);
+	return `${SITE.repository}/issues/new?${query(characters.join(''))}`;
+}
+
+/** A message someone wrote to support from the site (PLAN D93). A reply to it goes to them. */
+export function supportEmail(support: {
+	to: string;
+	kind: SupportKind;
+	message: string;
+	/** Of the account signed in, which the session says and the writer cannot. */
+	username?: string;
+	replyTo?: string;
+	route?: string;
+	browser: string;
+	origin: string;
+}): OutgoingEmail {
+	const { to, kind, message, username, replyTo, route, browser, origin } = support;
+	const about = [
+		username
+			? `From: @${username} (${origin}${profileHref(username)})`
+			: 'From: someone signed out',
+		`Email: ${replyTo ?? 'none given'}`,
+		`Site: ${origin}`,
+		...(route ? [`Page: ${route}`] : []),
+		`Browser: ${browser || 'unknown'}`,
+	];
+	const issue = kind === 'feedback' ? feedbackIssueLink(message) : undefined;
+	const inHtml = (text: string) => escapeHtml(text).replaceAll('\n', '<br>');
+	return {
+		to,
+		replyTo,
+		subject: `${SUPPORT_SUBJECTS[kind]}${username ? ` from @${username}` : ''}`,
+		text: `${[message, about.join('\n'), ...(issue ? [`Open an issue: ${issue}`] : [])].join('\n\n')}\n`,
+		html: page([
+			inHtml(message),
+			inHtml(about.join('\n')),
+			...(issue ? [`<a href="${escapeHtml(issue)}">Open an issue</a>`] : []),
+		]),
 	};
 }
 

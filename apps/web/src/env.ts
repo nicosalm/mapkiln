@@ -79,4 +79,9 @@ export const variables = defineEnvVars({
 		description:
 			'Cloudflare Turnstile’s site key for the check against bots at sign-up (PLAN D95). Set it exactly where Supabase’s captcha is on.',
 	},
+	TURNSTILE_SECRET_KEY: {
+		schema: optional,
+		description:
+			'The secret paired with TURNSTILE_SITE_KEY, by which a message to support from someone signed out is checked (PLAN D93). Unset, such messages are held to a few a minute alone.',
+	},
 });

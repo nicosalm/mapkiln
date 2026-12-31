@@ -17,10 +17,13 @@
 	import { lookAtDemo } from '#lib/worlds/demo.js';
 	import { demoEditor } from './demo-editor.svelte.js';
 	import LandingControls from './landing-controls.svelte';
-	import { LANDING_TOOLS, LATITUDE_SETTING } from './landing-editor.js';
+	import { LANDING_TOOLS, LATITUDE_SETTING, type OpeningFailure } from './landing-editor.js';
 
-	/** `ondrawn`: the editor has drawn its first map, and stands in for the still. */
-	let { ondrawn }: { ondrawn?: () => void } = $props();
+	/**
+	 * `ondrawn`: the editor has drawn its first map, and stands in for the still. `onfailed`: it could
+	 * not, and never will, for want of its engine or of a browser that can draw a map.
+	 */
+	let { ondrawn, onfailed }: { ondrawn?: () => void; onfailed?: (failure: OpeningFailure) => void } = $props();
 
 	const SPACE = ' ';
 	const UPDATING = { label: 'Updating the map', done: 'Map updated' };
@@ -38,6 +41,9 @@
 		shown = true;
 		ondrawn?.();
 	}
+	$effect(() => {
+		if (editor.undrawn) onfailed?.('unloaded');
+	});
 	$effect(() => lookAtDemo(editor.view));
 	const latitude = $derived(editor.settingStates.find(({ setting }) => setting.id === LATITUDE_SETTING)?.value);
 
@@ -111,7 +117,7 @@
 
 <div bind:this={root} class="absolute inset-0">
 	<div class={['absolute inset-0', !shown && 'invisible']}>
-		<MapCanvas bind:this={canvas} {editor} {spaceHeld} takenPx={sidePx} embedded wheelZooms={engaged} onopened={show} />
+		<MapCanvas bind:this={canvas} {editor} {spaceHeld} takenPx={sidePx} embedded wheelZooms={engaged} onopened={show} onundrawable={() => onfailed?.('undrawable')} />
 	</div>
 	<ToolOptions {editor} />
 	<LandingControls {editor} {latitude} onlatitude={(degrees) => editor.setSetting(LATITUDE_SETTING, degrees)} bind:sidePx />

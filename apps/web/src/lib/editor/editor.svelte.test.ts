@@ -133,7 +133,7 @@ describe('Editor', () => {
 		onTestFinished(() => {
 			said.mockRestore();
 		});
-		let failing = true;
+		let failing = false;
 		const engine: Engine = {
 			...immediateEngine,
 			derive: (id, input) =>
@@ -144,9 +144,14 @@ describe('Editor', () => {
 			quiet.mockRestore();
 		});
 		const editor = new Editor(testWorld(), engine);
+		await vi.waitFor(() => expect(editor.sceneRevision).toBe(editor.revision));
+		const { scene } = editor;
+		failing = true;
+		editor.paint(LAND, [square(0)], CORRIDOR_M);
 		await vi.waitFor(() => expect(said).toHaveBeenCalledOnce());
 		expect(editor.waitingSince).toBeUndefined();
-		editor.paint(LAND, [square(0)], CORRIDOR_M);
+		expect(editor.scene).toBe(scene);
+		editor.paint(LAND, [square(SQUARE_HALF_M * 2)], CORRIDOR_M);
 		await vi.waitFor(() => expect(quiet).toHaveBeenCalledTimes(2));
 		expect(said).toHaveBeenCalledOnce();
 		failing = false;
@@ -155,6 +160,21 @@ describe('Editor', () => {
 		failing = true;
 		editor.paint(LAND, [square(SQUARE_HALF_M * 8)], CORRIDOR_M);
 		await vi.waitFor(() => expect(said).toHaveBeenCalledTimes(2));
+	});
+
+	it('leaves it to the page to say that the first map could not be drawn, and is no longer waited for', async () => {
+		const said = vi.spyOn(notify, 'error').mockImplementation(() => 0);
+		const quiet = vi.spyOn(console, 'error').mockImplementation(() => {});
+		onTestFinished(() => {
+			said.mockRestore();
+			quiet.mockRestore();
+		});
+		const derive = () => Promise.reject(new Error('worker gone'));
+		const editor = new Editor(testWorld(), { ...immediateEngine, derive });
+		expect(editor.undrawn).toBe(false);
+		await vi.waitFor(() => expect(editor.undrawn).toBe(true));
+		expect(editor.waitingSince).toBeUndefined();
+		expect(said).not.toHaveBeenCalled();
 	});
 
 	// Regression: a derive asked for before the editor was destroyed ran after it, and its world's

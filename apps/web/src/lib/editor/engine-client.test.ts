@@ -69,12 +69,32 @@ function workers() {
 				},
 				idle: () => made.idle.promise,
 			},
+			unstarted: new Promise<never>(() => {}),
 			terminate: () => {
 				made.terminated = true;
 			},
 		};
 	};
 	return { spawned, spawn };
+}
+
+/** Workers whose script does not load until `loads` says that it does: until then none answers. */
+function unloadedWorkers() {
+	const { spawned, spawn } = workers();
+	const line = { loads: false };
+	return {
+		spawned,
+		line,
+		spawn: (): EngineWorker => {
+			const worker = spawn();
+			if (line.loads) return worker;
+			return {
+				...worker,
+				api: { ...worker.api, derive: () => new Promise(() => {}) },
+				unstarted: Promise.reject(new Error('The script did not load')),
+			};
+		},
+	};
 }
 
 /** Lets what is waiting on settled promises go on. */
@@ -204,5 +224,29 @@ describe('a worker started ahead of a world', () => {
 		vi.advanceTimersByTime(AHEAD_KEPT_MS * 2);
 		expect(spawned).toHaveLength(2);
 		expect(spawned[1]?.terminated).toBe(false);
+	});
+});
+
+// Regression: a map waited for good on a worker whose script did not load, and the page said that it
+// was opening for as long as it was left.
+describe('a worker that cannot be started', () => {
+	it('fails the map that waits for it, and the next map asks a new worker', async () => {
+		const { spawn, spawned, line } = unloadedWorkers();
+		const engines = new WorldEngines(spawn);
+		await expect(engines.derive('a', INPUT)).rejects.toThrow('The script did not load');
+		expect(spawned[0]?.terminated).toBe(true);
+		line.loads = true;
+		await engines.derive('a', INPUT);
+		expect(spawned).toHaveLength(2);
+	});
+
+	it('is given to no world where it was started ahead', async () => {
+		const { spawn, spawned, line } = unloadedWorkers();
+		const engines = new WorldEngines(spawn);
+		engines.startAhead();
+		await settled();
+		line.loads = true;
+		await engines.derive('a', INPUT);
+		expect(spawned).toHaveLength(2);
 	});
 });

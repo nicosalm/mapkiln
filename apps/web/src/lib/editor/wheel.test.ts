@@ -72,7 +72,8 @@ function merged(events: WheelInput[], frameMs: number): WheelInput[] {
 	for (const next of events) {
 		const last = out.at(-1);
 		const at = Math.floor(next.timeStamp / frameMs);
-		if (last && at === frame && last.metaKey === next.metaKey) {
+		const alike = last?.metaKey === next.metaKey && last?.ctrlKey === next.ctrlKey;
+		if (last && at === frame && alike) {
 			const deltaX = last.deltaX + next.deltaX;
 			const deltaY = last.deltaY + next.deltaY;
 			out[out.length - 1] = { ...next, deltaX, deltaY, wheelDeltaY: -PER_PIXEL * deltaY };
@@ -227,16 +228,21 @@ describe('Wheel', () => {
 		['a frame’s as one', 17],
 		['two frames’ as one', 33],
 	])(
-		'goes on panning when Command is pressed while a swipe coasts, its events told %s',
+		'goes on panning when Command or Ctrl is pressed while a swipe coasts, its events told %s',
 		(_, frameMs) => {
 			fc.assert(
-				fc.property(swipes, fc.nat(), (shape, at) => {
+				fc.property(swipes, fc.nat(), fc.constantFrom('metaKey', 'ctrlKey'), (shape, at, key) => {
 					const events = swipe(shape);
 					// Nobody presses a key in the very frame the fingers are lifted.
 					const lifted = events.findIndex(({ coasting }) => coasting) + 2;
 					const pressed = lifted + (at % (events.length - lifted));
-					const sent = events.map((each, i) => onMac(each, { metaKey: i >= pressed }));
-					expect(zoomed(wheelIn('firefox'), merged(sent, frameMs))).toEqual([]);
+					const sent = events.map((each, i) => onMac(each, { [key]: i >= pressed }));
+					const wheel = wheelIn('firefox');
+					const zooms = merged(sent, frameMs).filter((each) => {
+						wheel.ctrlDown = each.ctrlKey;
+						return wheel.turn(each).kind === 'zoom';
+					});
+					expect(zooms).toEqual([]);
 				}),
 			);
 		},
@@ -317,6 +323,53 @@ describe('Wheel', () => {
 			timeStamp: 1000,
 		});
 		expect(wheel.turn(later).kind).toBe('pan');
+	});
+
+	it('zooms by a swipe or a turn with Ctrl held, and pans again once it is let go', () => {
+		const wheel = wheelIn('windows');
+		wheel.ctrlDown = true;
+		const held = { ctrlKey: true, momentum: false };
+		expect(wheel.turn(event({ deltaY: 7, ...held }))).toMatchObject({ kind: 'zoom', asked: true });
+		expect(wheel.turn(event({ deltaY: 30, timeStamp: 8, ...held })).kind).toBe('zoom');
+		// It coasts on as it was begun, with the key still down or not.
+		expect(wheel.turn(event({ deltaY: 28, timeStamp: 25, momentum: true })).kind).toBe('zoom');
+		expect(wheel.turn(event({ deltaY: 5, timeStamp: 60, momentum: false })).kind).toBe('pan');
+	});
+
+	it('zooms by a pinch while a swipe coasts, though the page never heard that Ctrl was let go', () => {
+		const wheel = wheelIn('firefox');
+		wheel.ctrlDown = true;
+		const coasting = swipe({ fingersPx: [1, 3, 5, 5, 5, 5] }).slice(0, 8);
+		for (const sent of coasting) wheel.turn(onMac(sent));
+		// It goes on at the pace of the swipe, which tells the two apart by nothing but the key.
+		const timeStamp = (coasting.at(-1)?.timeStamp ?? 0) + 17;
+		const pinch = event({ ctrlKey: true, deltaY: -9, timeStamp });
+		expect(wheel.turn(pinch)).toMatchObject({ kind: 'zoom', asked: true });
+	});
+
+	it('zooms by every swipe up or down where a mouse is chosen, by a step at most', () => {
+		fc.assert(
+			fc.property(swipes, (shape) => {
+				const wheel = wheelIn('firefox');
+				for (const sent of swipe(shape)) {
+					const step = wheel.turn(onMac(sent), 'mouse');
+					expect(step).toMatchObject({ kind: 'zoom', asked: false });
+					expect(factorOf(step)).toBeLessThanOrEqual(ZOOM_STEP);
+				}
+			}),
+		);
+	});
+
+	it('pans by a mouse’s wheel where a trackpad is chosen, and zooms with Command or a pinch still', () => {
+		const wheel = wheelIn('windows');
+		expect(wheel.turn(event({ deltaY: 100 }), 'trackpad')).toMatchObject({
+			kind: 'pan',
+			byPx: { y: -100 },
+		});
+		const held = event({ deltaY: 100, metaKey: true, timeStamp: 1000 });
+		expect(wheel.turn(held, 'trackpad').kind).toBe('zoom');
+		const pinch = event({ deltaY: -3, ctrlKey: true, timeStamp: 2000 });
+		expect(wheel.turn(pinch, 'trackpad').kind).toBe('zoom');
 	});
 
 	it('zooms by a pinch while a swipe coasts, and pans on after it', () => {

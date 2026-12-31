@@ -1,5 +1,6 @@
 import { SITE } from '@map/shared';
 import { TIER_ENTITLEMENTS } from '../../account/limits';
+import type { SupportKind } from '../../support/support';
 
 /** The site's home, its landing page (PLAN D98). */
 export const HOME_PATH = '/';
@@ -154,6 +155,12 @@ export interface SiteLink {
 	external?: boolean;
 }
 
+/** An entry that opens a form over the page. */
+export interface SiteForm {
+	label: string;
+	form: SupportKind;
+}
+
 /** The pages the bar over every page links to, one's own first (PLAN D115). */
 export const SITE_NAV: readonly SiteLink[] = [
 	{ label: 'Your worlds', href: WORLDS_PATH },
@@ -173,7 +180,7 @@ export type LegendSwatch = (typeof LEGEND_SWATCHES)[number];
 /** A labelled column of the footer's links: Product, Help, Community, Legal. */
 export interface SiteLinkGroup {
 	label: string;
-	links: readonly SiteLink[];
+	links: readonly (SiteLink | SiteForm)[];
 	/** The column's color in the footer's legend. */
 	swatch?: LegendSwatch;
 }
@@ -195,7 +202,8 @@ export const SITE_LINK_GROUPS: readonly SiteLinkGroup[] = [
 		swatch: 'bg-legend-2',
 		links: [
 			{ label: 'Help', href: '/help' },
-			{ label: 'Contact', href: SUPPORT_HREF },
+			{ label: 'Contact', form: 'contact' },
+			{ label: 'Feedback', form: 'feedback' },
 		],
 	},
 	{

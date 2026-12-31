@@ -173,12 +173,62 @@ describe('map canvas, under the wheel', () => {
 		expect(editor.view.magnification).toBeGreaterThan(NEAR);
 	});
 
-	// Regression: a swipe's last events say that Command is held once it is, as for an undo.
-	it('goes on panning when Command is pressed while the map coasts', async () => {
+	// Regression: a swipe's last events say that a key is held once it is, as for an undo.
+	it.each([
+		['Command', 'Meta', { metaKey: true }],
+		['Ctrl', 'Control', { ctrlKey: true }],
+	])('goes on panning when %s is pressed while the map coasts', async (_, key, held) => {
 		const editor = await seenNear();
-		for (const { deltaX, deltaY, coasting } of swipe({ fingersPx: BRISK_PX }))
-			wheel({ deltaX, deltaY, wheelDeltaY: -3 * deltaY, momentum: coasting, metaKey: coasting });
+		let pressed = false;
+		for (const { deltaX, deltaY, coasting } of swipe({ fingersPx: BRISK_PX })) {
+			if (coasting && !pressed) window.dispatchEvent(new KeyboardEvent('keydown', { key }));
+			pressed = coasting;
+			const sent = { deltaX, deltaY, wheelDeltaY: -3 * deltaY, momentum: coasting };
+			wheel(coasting ? { ...sent, ...held } : sent);
+		}
+		window.dispatchEvent(new KeyboardEvent('keyup', { key }));
 		expect(editor.view.magnification).toBe(NEAR);
+	});
+
+	it('takes the wheel for the device chosen', async () => {
+		const editor = await seenNear();
+		editor.inputDevice = 'trackpad';
+		wheel({ deltaY: 120, wheelDeltaY: -120 });
+		expect(editor.view.magnification).toBe(NEAR);
+		editor.inputDevice = 'mouse';
+		wheel({ deltaY: 7, wheelDeltaY: -21 });
+		expect(editor.view.magnification).toBeLessThan(NEAR);
+	});
+
+	/** Safari's own event of a pinch, which no other browser has. */
+	const gesture = (type: string, scale: number) => {
+		const { left, top, width, height } = (
+			canvas().element() as HTMLElement
+		).getBoundingClientRect();
+		const event = new Event(type, { bubbles: true, cancelable: true });
+		Object.assign(event, { scale, clientX: left + width / 2, clientY: top + height / 2 });
+		(canvas().element() as HTMLElement).dispatchEvent(event);
+		return event;
+	};
+
+	// Regression: Safari magnified the whole page, for the editor heard of no pinch there.
+	it('zooms the map by a pinch in Safari, and not the page', async () => {
+		vi.stubGlobal('GestureEvent', Event);
+		onTestFinished(() => {
+			vi.unstubAllGlobals();
+		});
+		const editor = await seenNear();
+		expect(gesture('gesturestart', 1).defaultPrevented).toBe(true);
+		expect(gesture('gesturechange', 1.5).defaultPrevented).toBe(true);
+		const closer = editor.view.magnification;
+		expect(closer).toBeGreaterThan(NEAR);
+		gesture('gesturechange', 1);
+		expect(editor.view.magnification).toBeCloseTo(NEAR);
+		gesture('gestureend', 1);
+		// The next pinch begins where this one left the map.
+		gesture('gesturestart', 1);
+		gesture('gesturechange', 1.5);
+		expect(editor.view.magnification).toBeCloseTo(closer);
 	});
 });
 

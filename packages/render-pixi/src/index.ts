@@ -16,7 +16,7 @@ import {
 	type SurfaceItem,
 } from '@map/scene';
 import type { FaceSet } from '@map/text';
-import { AlphaFilter, Application, Container, Graphics, Ticker } from 'pixi.js';
+import { AlphaFilter, Application, Container, Graphics, Ticker, type WebGLRenderer } from 'pixi.js';
 import 'pixi.js/filters';
 import { EVERY_SIZE, type HeldLabel, LabelRenderer } from './labels';
 import { cutsOf, linePlaced, paintLines, paintStroke } from './lines';
@@ -155,6 +155,9 @@ const LOCAL_UNIT_M = 1000;
  * way: the canvas shows no edge where the world ends, however far it is zoomed out.
  */
 const SEA_PAST_WORLD = 1;
+/** The version of WebGL the terrain's shader is written for. */
+const WEBGL_VERSION = 2;
+
 /** A preview leaves out no name's label. */
 const NOTHING_HIDDEN: ReadonlySet<string> = new Set();
 const HEX_RADIX = 16;
@@ -313,22 +316,28 @@ export class MapRenderer {
 		app.canvas.addEventListener('webglcontextrestored', this.onContextRestored);
 	}
 
+	/** Rejects in a browser without WebGL 2. */
 	static async create(host: HTMLElement, background: number): Promise<MapRenderer> {
-		const app = new Application();
+		const app = new Application<WebGLRenderer>();
 		await app.init({
 			resizeTo: host,
 			antialias: true,
 			background,
 			resolution: window.devicePixelRatio,
 			autoDensity: true,
-			// The terrain's shader is written for WebGL2 (PLAN D35).
-			preference: 'webgl',
+			// The terrain's shader is written for WebGL 2 (PLAN D35). In a list, it is all Pixi may draw
+			// with: by any other means the map would come without its terrain.
+			preference: ['webgl'],
 			// Nothing moves on its own: the map is drawn when something changes, not every frame.
 			autoStart: false,
 			// Of what Pixi comes with, only what is imported above. The editor works out for itself what a
 			// pointer is over, and Pixi would go through everything drawn at each move to do the same.
 			skipExtensionImports: true,
 		});
+		if (app.renderer.context.webGLVersion < WEBGL_VERSION) {
+			app.destroy({ removeView: true });
+			throw new Error('WebGL 2 is not available');
+		}
 		// Pixi wakes the page on every frame for its own housekeeping. It keeps house as the map is
 		// drawn instead (`requestRender`), so that a map at rest leaves the page at rest.
 		Ticker.system.autoStart = false;

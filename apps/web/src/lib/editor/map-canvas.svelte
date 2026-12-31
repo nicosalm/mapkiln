@@ -4,17 +4,17 @@
 	import { type Band, MapRenderer, type Outline } from '@map/render-pixi';
 	import type { ColorScheme, Scene } from '@map/scene';
 	import { markReachM } from '@map/scene';
-	import { SITE } from '@map/shared';
 	import { FACE_STYLES, faceIdOf } from '@map/text';
 	import { onMount, untrack } from 'svelte';
 	import { Tween } from 'svelte/motion';
 	import { devicePixelRatio } from 'svelte/reactivity/window';
 	import { tellFailure } from '../errors/failures-told';
-	import { FLOAT_CARD, FROSTED } from '../styles/surfaces.js';
+	import { FROSTED } from '../styles/surfaces.js';
 	import { type CanvasTokens, readCanvasTokens, toCss, toHex } from '../theme/canvas-tokens';
 	import { durationMs } from '../theme/duration';
 	import { shownScheme } from '../theme/scheme';
 	import BendHandles from './bend-handles.svelte';
+	import CannotDraw from './cannot-draw.svelte';
 	import {
 		CLICK_SLOP_PX,
 		DOUBLE_CLICK_MS,
@@ -41,7 +41,7 @@
 	import PeakBar from './peak-bar.svelte';
 	import PeakSizeHandle from './peak-size-handle.svelte';
 	import { pieceArt } from './piece-art';
-	import { Pinch, TOUCH } from './pinch';
+	import { GESTURES, type GestureInput, Pinch, pinchesByGesture, TOUCH, TrackpadPinch } from './pinch';
 	import PointCue from './point-cue.svelte';
 	import ReachHandle from './reach-handle.svelte';
 	import { asSet } from './readable-names';
@@ -59,6 +59,7 @@
 		takenPx = 0,
 		wheelZooms = !embedded,
 		onopened,
+		onundrawable,
 	}: {
 		editor: Editor;
 		spaceHeld: boolean;
@@ -73,6 +74,8 @@
 		wheelZooms?: boolean;
 		/** The map has appeared, whole: called in the frame that first shows it. */
 		onopened?: () => void;
+		/** This browser cannot draw a map at all. */
+		onundrawable?: () => void;
 	} = $props();
 
 	/**
@@ -252,7 +255,7 @@
 		return editor.placingId ? 'not-allowed' : 'default';
 	});
 
-	function localPoint(event: MouseEvent): Point {
+	function localPoint(event: Pick<MouseEvent, 'clientX' | 'clientY'>): Point {
 		const rect = host.getBoundingClientRect();
 		return { x: event.clientX - rect.left, y: event.clientY - rect.top };
 	}
@@ -307,6 +310,7 @@
 	}
 
 	const pinch = new Pinch();
+	const trackpadPinch = new TrackpadPinch();
 	const wheel = new Wheel();
 	/** Where a finger tapped what is selected. Nothing once the mouse is used. */
 	let tapped = $state.raw<Point>();
@@ -766,12 +770,24 @@
 	}
 
 	function onWheel(event: WheelEvent): void {
-		const step = wheel.turn(event);
+		const step = wheel.turn(event, editor.inputDevice);
 		const asked = step.kind === 'zoom' && step.asked;
 		if (!wheelZooms && !asked) return;
 		event.preventDefault();
 		if (step.kind === 'zoom') editor.zoomBy(step.factor, localPoint(event));
 		else editor.view = panBy(editor.view, step.byPx.x, step.byPx.y, editor.bounds, editor.viewport);
+	}
+
+	function onGesture(event: Event): void {
+		event.preventDefault();
+		const gesture = event as Event & GestureInput;
+		editor.zoomBy(trackpadPinch.factor(gesture), localPoint(gesture));
+	}
+
+	/** Follows the Ctrl key. A page that loses the keyboard is not told that it was let go. */
+	function onCtrlChange(event: KeyboardEvent | FocusEvent): void {
+		if (event.type === 'blur') wheel.ctrlDown = false;
+		else if ('key' in event && event.key === 'Control') wheel.ctrlDown = event.type === 'keydown';
 	}
 
 	/** The world's open sea in a scheme, as the style's palette names it: the world's own style until a scene has one. */
@@ -847,8 +863,13 @@
 		const observer = new ResizeObserver(measure);
 		observer.observe(host);
 		host.addEventListener('wheel', onWheel, { passive: false });
+		const gestures = pinchesByGesture() ? GESTURES : [];
+		for (const type of gestures) host.addEventListener(type, onGesture, { passive: false });
 		window.addEventListener('keydown', onAltChange);
 		window.addEventListener('keyup', onAltChange);
+		window.addEventListener('keydown', onCtrlChange);
+		window.addEventListener('keyup', onCtrlChange);
+		window.addEventListener('blur', onCtrlChange);
 		const initial = readCanvasTokens();
 		tokens = initial;
 		MapRenderer.create(host, seaColor(scheme)).then(
@@ -859,15 +880,21 @@
 			(error: unknown) => {
 				console.error('The map renderer could not start', error);
 				tellFailure(error, 'starting the renderer');
-				if (!disposed) cannotDraw = true;
+				if (disposed) return;
+				cannotDraw = true;
+				onundrawable?.();
 			},
 		);
 		return () => {
 			disposed = true;
 			observer.disconnect();
 			host.removeEventListener('wheel', onWheel);
+			for (const type of gestures) host.removeEventListener(type, onGesture);
 			window.removeEventListener('keydown', onAltChange);
 			window.removeEventListener('keyup', onAltChange);
+			window.removeEventListener('keydown', onCtrlChange);
+			window.removeEventListener('keyup', onCtrlChange);
+			window.removeEventListener('blur', onCtrlChange);
 			renderer?.destroy();
 		};
 	});
@@ -1238,10 +1265,7 @@
 	{/if}
 	{#if cannotDraw}
 		<div class="pointer-events-none absolute inset-0 z-20 flex items-center justify-center p-6">
-			<div class="{FLOAT_CARD} text-fg flex max-w-sm flex-col gap-1 p-4 text-center text-sm" role="alert">
-				<p class="font-medium">This browser cannot draw the map.</p>
-				<p class="text-fg-muted">{SITE.name} draws with WebGL 2, which is turned off or missing here.{embedded ? '' : ' Your world is kept.'}</p>
-			</div>
+			<CannotDraw worldKept={!embedded} />
 		</div>
 	{/if}
 	<NameField {editor} {takenPx} />
