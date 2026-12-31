@@ -1,6 +1,7 @@
 import fc from 'fast-check';
-import { describe, expect, it } from 'vitest';
-import { Pinch } from './pinch';
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import { WHEEL_ZOOM_SENSITIVITY } from './config';
+import { type GestureInput, Pinch, pinchesByGesture, TrackpadPinch } from './pinch';
 
 describe('Pinch', () => {
 	it('is no pinch with one finger: that finger is a press', () => {
@@ -93,5 +94,47 @@ describe('Pinch', () => {
 				},
 			),
 		);
+	});
+});
+
+describe('a pinch on a trackpad in Safari', () => {
+	afterEach(() => vi.unstubAllGlobals());
+	const told = (type: string, scale: number): GestureInput => ({
+		type,
+		scale,
+		clientX: 0,
+		clientY: 0,
+	});
+	const scales = fc.array(fc.double({ min: 0.2, max: 5, noNaN: true }), {
+		minLength: 1,
+		maxLength: 20,
+	});
+
+	// Chrome turns the wheel by 100 pixels times the logarithm of how much each event spreads the fingers.
+	it('zooms as far as the same pinch does in Chrome, however its events divide it', () => {
+		fc.assert(
+			fc.property(scales, (events) => {
+				const pinch = new TrackpadPinch();
+				let factor = pinch.factor(told('gesturestart', 1));
+				for (const scale of events) factor *= pinch.factor(told('gesturechange', scale));
+				const wheeledPx = -100 * Math.log(events.at(-1) ?? 1);
+				expect(factor).toBeCloseTo(Math.exp(-wheeledPx * WHEEL_ZOOM_SENSITIVITY));
+			}),
+		);
+	});
+
+	it('zooms nothing as it begins, wherever the last one ended', () => {
+		const pinch = new TrackpadPinch();
+		pinch.factor(told('gesturechange', 3));
+		expect(pinch.factor(told('gesturestart', 1))).toBe(1);
+	});
+
+	it('is listened for in Safari on a Mac alone: an iPad’s fingers are followed as they touch', () => {
+		vi.stubGlobal('navigator', { maxTouchPoints: 0 });
+		expect(pinchesByGesture()).toBe(false);
+		vi.stubGlobal('GestureEvent', Event);
+		expect(pinchesByGesture()).toBe(true);
+		vi.stubGlobal('navigator', { maxTouchPoints: 5 });
+		expect(pinchesByGesture()).toBe(false);
 	});
 });

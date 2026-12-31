@@ -2,6 +2,7 @@
 // have been on its way already waits for something else.
 import { expect, test } from '@playwright/test';
 import { makeWorld } from '../../../lib/testing/new-world';
+import { withoutWebGL } from '../../../lib/testing/without-webgl';
 
 const ENGINE = /\/engine\.worker/;
 /** A face the map is set in, by its name before the build's own mark. */
@@ -19,6 +20,30 @@ test('the engine starts with the page, while the world is still being looked up'
 
 // Regression: the page and the engine's worker read the same faces from two addresses, so every
 // first map waited for each of them twice.
+// Regression: the world was an open sea with a few marks on it, and nothing said why.
+test('a browser without WebGL says that it cannot draw the map, and that the world is kept', async ({
+	page,
+}) => {
+	await withoutWebGL(page);
+	await page.goto('/worlds');
+	await makeWorld(page);
+	await expect(page.getByRole('alert')).toContainText('This browser cannot draw the map.');
+	await expect(page.getByRole('alert')).toContainText('Your world is kept.');
+	await expect(page.locator('[data-slot="loading-bar"]')).toHaveCount(0);
+});
+
+// Regression: "Opening the world" stood for as long as the page was left open.
+test('a world whose engine does not load says that it could not be opened', async ({ page }) => {
+	await page.route(ENGINE, (route) => route.abort());
+	await page.goto('/worlds');
+	await makeWorld(page);
+	await expect(
+		page.getByText('Could not open this world. Reload the page to try again.'),
+	).toBeVisible();
+	await expect(page.getByRole('link', { name: 'Go to your worlds' })).toBeVisible();
+	await expect(page.locator('[data-slot="loading-bar"]')).toHaveCount(0);
+});
+
 test('a face the map is set in has one address, for the page and the engine alike', async ({
 	page,
 }) => {

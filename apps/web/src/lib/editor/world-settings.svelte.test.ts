@@ -54,6 +54,20 @@ describe('world settings panel', () => {
 		expect(thumb.top + thumb.height / 2).toBeCloseTo(track.top + track.height / 2, 0);
 	});
 
+	// Regression: pressed again, the unit chosen was no longer shown as chosen, and nor was the other.
+	it('goes on showing the unit chosen when it is pressed again, and follows an undo', async () => {
+		const editor = shown();
+		const unit = (name: string) => panel().getByRole('radio', { name, exact: true });
+		await unit('Kilometers').click();
+		await expect.element(unit('Kilometers')).toBeChecked();
+		await unit('Miles').click();
+		await unit('Miles').click();
+		await expect.element(unit('Miles')).toBeChecked();
+		expect(editor.units).toBe('mi');
+		editor.undo();
+		await expect.element(unit('Kilometers')).toBeChecked();
+	});
+
 	it('lists every setting under its group, with a slider named for it', async () => {
 		shown();
 		await expect.element(page.getByRole('heading', { name: 'Units' })).toBeVisible();

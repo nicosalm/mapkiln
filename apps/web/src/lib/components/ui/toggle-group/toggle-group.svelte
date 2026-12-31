@@ -40,6 +40,16 @@
 			orientation?: "horizontal" | "vertical";
 		} = $props();
 
+	/** One choice of several stays made when it is pressed again: the primitive would leave none. */
+	const choice = {
+		get made(): never {
+			return value as never;
+		},
+		set made(next: string | string[]) {
+			if (next !== "") value = next;
+		},
+	};
+
 	setToggleGroupCtx({
 		get variant() {
 			return variant;
@@ -64,7 +74,7 @@ Discriminated Unions + Destructing (required for bindable) do not
 get along, so we shut typescript up by casting `value` to `never`.
 -->
 <ToggleGroupPrimitive.Root
-	bind:value={value as never}
+	bind:value={choice.made}
 	bind:ref
 	{orientation}
 	data-slot="toggle-group"

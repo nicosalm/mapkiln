@@ -40,6 +40,9 @@ export const LATITUDE_SETTING = 'climate.latitude';
 
 const nothing = () => {};
 
+/** Why the editor could not be opened: a part of it did not load, or this browser draws no maps. */
+export type OpeningFailure = 'unloaded' | 'undrawable';
+
 /**
  * The editor as it opens on the landing page's world, nothing painted yet: what its toolbar and
  * its zoom show in the page's first frame. Pressed meanwhile, they do nothing.

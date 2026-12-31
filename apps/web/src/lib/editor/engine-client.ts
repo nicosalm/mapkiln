@@ -12,7 +12,7 @@ import type {
 	Unnamed,
 } from '@map/engine';
 import { wrap } from 'comlink';
-import { tellOfWorker } from '../errors/failures-told';
+import { errorOf, tellOfWorker } from '../errors/failures-told';
 import type { EngineApi } from './engine.worker';
 import { type DerivedDelta, SceneReceiver } from './scene-delta';
 
@@ -81,6 +81,8 @@ export interface EngineWorker {
 		/** Resolves once nothing a closed world left behind is still going on. */
 		idle(): Promise<void>;
 	};
+	/** Rejects where the worker could not be started, as when its script did not load: it answers nothing then. */
+	readonly unstarted: Promise<never>;
 	terminate(): void;
 }
 
@@ -117,11 +119,14 @@ export class WorldEngines implements Engine {
 		if (this.#engines.size > 0) return;
 		clearTimeout(this.#ahead?.letGo);
 		const worker = this.#ahead?.worker ?? this.spawn();
-		const letGo = setTimeout(() => {
+		const drop = () => {
+			if (this.#ahead?.worker !== worker) return;
+			clearTimeout(this.#ahead.letGo);
 			this.#ahead = undefined;
 			worker.terminate();
-		}, AHEAD_KEPT_MS);
-		this.#ahead = { worker, letGo };
+		};
+		this.#ahead = { worker, letGo: setTimeout(drop, AHEAD_KEPT_MS) };
+		worker.unstarted.catch(drop);
 	}
 
 	#nextWorker(): EngineWorker {
@@ -141,10 +146,20 @@ export class WorldEngines implements Engine {
 				receiver: new SceneReceiver(),
 			};
 			this.#engines.set(worldId, engine);
+			this.#dropUnstarted(worldId, engine);
 		}
 		engine.closing = undefined;
 		const { worker, holder, receiver } = engine;
-		return receiver.restore(await worker.api.derive(worldId, input, holder, kept));
+		const answer = worker.api.derive(worldId, input, holder, kept);
+		return receiver.restore(await Promise.race([answer, worker.unstarted]));
+	}
+
+	/** Lets go a worker that could not be started, so that the world's next map asks a new one. */
+	#dropUnstarted(worldId: string, engine: WorldEngine): void {
+		engine.worker.unstarted.catch(() => {
+			if (this.#engines.get(worldId) === engine) this.#engines.delete(worldId);
+			engine.worker.terminate();
+		});
 	}
 
 	async pick(worldId: string, x: number, y: number, pointing: Pointing): Promise<Found[]> {
@@ -207,13 +222,28 @@ export class WorldEngines implements Engine {
 	}
 }
 
+/** Rejects if a worker fails before it has answered anything. Later, a failure is that of a call. */
+function unstarted(worker: Worker): Promise<never> {
+	return new Promise((_, reject) => {
+		const fail = (event: ErrorEvent) => reject(errorOf(event));
+		worker.addEventListener('error', fail);
+		worker.addEventListener('message', () => worker.removeEventListener('error', fail), {
+			once: true,
+		});
+	});
+}
+
 let shared: WorldEngines | undefined;
 
 function engines(): WorldEngines {
 	shared ??= new WorldEngines(() => {
 		const worker = new Worker(new URL('./engine.worker.ts', import.meta.url), { type: 'module' });
 		tellOfWorker(worker, 'running the engine');
-		return { api: wrap<EngineApi>(worker), terminate: () => worker.terminate() };
+		return {
+			api: wrap<EngineApi>(worker),
+			unstarted: unstarted(worker),
+			terminate: () => worker.terminate(),
+		};
 	});
 	return shared;
 }
