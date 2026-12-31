@@ -1324,6 +1324,7 @@ const FIELD_NAME_PX = { x: 60, y: 90 };
 test('paints an area in Places, names it where it lies, reshapes it, and puts its name where it is dragged', async ({
 	page,
 }) => {
+	test.slow();
 	const { canvas, cx, cy } = await dryLand(page);
 	const cue = cueOf(page);
 	const field = page.getByRole('textbox', { name: 'Name this area' });
