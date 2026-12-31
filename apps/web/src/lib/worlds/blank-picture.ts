@@ -12,6 +12,7 @@ const SAMPLE = { widthPx: 160, heightPx: 80 } as const;
 const SAME_COLOR_WITHIN = 3;
 /** Red, green, blue and opacity. */
 const CHANNELS = 4;
+const OPACITY = 3;
 
 /** Whether these pixels, four channels each, are all of one color. */
 export function oneColor(pixels: Uint8ClampedArray): boolean {
@@ -30,7 +31,9 @@ export function isBlankPicture(picture: HTMLImageElement): boolean {
 	if (!context) return false;
 	try {
 		context.drawImage(picture, 0, 0, SAMPLE.widthPx, SAMPLE.heightPx);
-		return oneColor(context.getImageData(0, 0, SAMPLE.widthPx, SAMPLE.heightPx).data);
+		const { data } = context.getImageData(0, 0, SAMPLE.widthPx, SAMPLE.heightPx);
+		// A map covers its whole picture: where the first sample is clear, nothing was drawn to read.
+		return data[OPACITY] !== 0 && oneColor(data);
 	} catch {
 		return false;
 	}
