@@ -1,6 +1,7 @@
 # The 88 by 31 badge: the mascot on the shore of a lake, "mapkiln" with the kiln as its last letter
-# before a range under the moon, and the fire's light on the snow and the water, in the gold rim
-# of the profile's highest badges. Drawn at its own size, a pixel each, so its dithering is its texture.
+# before a range under the moon, and the fire's light on the snow and the water, in a silver border.
+# Only the fire is warm: the letters, the moon and the border are neutral or cool. Drawn at its own
+# size, a pixel each, so its dithering is its texture.
 import math, os, sys
 from pix import Canvas, ramp_pick, hash01, draw_sprite, ember_colour, encode, LOOP_FRAMES, BLINK_FRAME
 from sprite import frames, FILLS
@@ -10,12 +11,13 @@ SPRITE_AT = (11, 4)
 NIGHT = [(1, 12, 25), (8, 18, 38), (30, 20, 46), (70, 24, 42), (118, 34, 28), (166, 50, 22), (214, 78, 28)]
 SHORE = [(24, 34, 52), (45, 39, 43), (91, 51, 41), (169, 70, 38), (231, 86, 35), (245, 134, 50)]
 WATER = [(6, 22, 44), (12, 36, 64), (30, 34, 62), (92, 40, 48), (178, 62, 32), (245, 134, 50)]
-GOLD_LIT, GOLD, GOLD_SHADE, GOLD_DARK = (255, 246, 204), (242, 198, 82), (184, 130, 34), (96, 60, 14)
+# The border's rings from the outside in, each by its color along the top and left and along the rest:
+# a dark line that holds the edge on a light page, and a silver one that holds it on a dark page.
+BORDER = [((14, 22, 34), (14, 22, 34)), ((206, 213, 224), (92, 108, 130))]
 FLOOR_Y = 25
 FIRE_AT = (18.5, 19.5)
 KILN_AT = (72.5, 18.0)
-PAPER = (254, 250, 240)
-LIT = [(254, 250, 240), (255, 236, 196), (255, 214, 140)]
+PAPER = (254, 253, 253)
 SHADOW = (0, 5, 12)
 # The range, back to front: each peak's column, its top and the colors of its two sides. The west
 # side faces the fire, and takes more of its light the nearer it stands.
@@ -27,7 +29,7 @@ FIRELIGHT = (214, 92, 52)
 PINES = [(79, 7), (82, 9), (85, 6), (3, 7), (6, 5)]
 PINE, PINE_DARK = (18, 52, 56), (10, 32, 42)
 MOON_AT, MOON_RADIUS = (79.5, 6.5), 3.1
-MOON, MOON_SHADE = (250, 240, 206), (204, 190, 152)
+MOON, MOON_SHADE = (240, 242, 247), (170, 180, 206)
 # A star falls once in the loop, a few frames long.
 FALLING_FROM, FALLING_FRAMES = 15, 4
 EMBERS = 16
@@ -75,9 +77,6 @@ def glow(x, y, f):
     grain = (hash01(x, y) - 0.5) * 0.10
     dusk = max(0.0, 1 - y / 14) * 0.2
     return (fire + kiln + floor) * flicker + grain + dusk
-
-def nearest(ramp, t):
-    return ramp[max(0, min(len(ramp) - 1, int(t * (len(ramp) - 1) + 0.5)))]
 
 STARS = [(37, 4), (50, 3), (54, 6), (67, 3), (71, 6), (85, 3), (33, 8), (40, 8)]
 STAR = [(54, 68, 96), (110, 128, 160), (190, 204, 226)]
@@ -139,15 +138,16 @@ def lake(c, f):
             if abs(x - MOON_AT[0]) <= 3 - depth * 0.5 and ripple > 0.1:
                 c.set(x, y, MOON_SHADE)
 
-def rim(c):
-    for x in range(W):
-        c.set(x, 0, GOLD_LIT if x < W // 2 else GOLD)
-        c.set(x, H - 1, GOLD_SHADE)
-    for y in range(1, H - 1):
-        c.set(0, y, GOLD_LIT if y < H // 2 else GOLD)
-        c.set(W - 1, y, GOLD_SHADE)
-    for x, y in ((0, 0), (W - 1, 0), (0, H - 1), (W - 1, H - 1)):
-        c.set(x, y, GOLD_DARK)
+def border(c):
+    for inset, (lit, shade) in enumerate(BORDER):
+        right, foot = W - 1 - inset, H - 1 - inset
+        for x in range(inset, right + 1):
+            c.set(x, inset, lit)
+            c.set(x, foot, shade)
+        for y in range(inset + 1, foot):
+            c.set(inset, y, lit)
+            c.set(right, y, shade)
+        c.set(right, inset, shade)
 
 def falling_star(c, f):
     step = f - FALLING_FROM
@@ -180,7 +180,7 @@ def render(out_dir):
             if 1 <= x < W - 1 and 1 <= y < H - 1 and (x, y) not in ink_set:
                 c.set(x, y, colour)
         for x, y in ink:
-            c.set(x, y, nearest(LIT, (y - 15) / 6))
+            c.set(x, y, PAPER)
         # The kiln's flame flickers: its tip leans one way and the other.
         for x, y, colour in kiln_flame:
             c.set(x, y, colour)
@@ -191,7 +191,7 @@ def render(out_dir):
             c.set(x + lean, y, FILLS['R'])
         rows = blink if f == BLINK_FRAME else sway[f % len(sway)]
         draw_sprite(c, rows, *SPRITE_AT, FILLS)
-        rim(c)
+        border(c)
         c.write_ppm(f'{out_dir}/f{f:02d}.ppm')
 
 if __name__ == '__main__':
