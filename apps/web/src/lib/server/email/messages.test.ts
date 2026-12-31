@@ -5,6 +5,7 @@ import {
 	inviteEmail,
 	SENDER,
 	signInCodeEmail,
+	supportEmail,
 	takedownEmail,
 } from './messages';
 
@@ -39,6 +40,54 @@ describe('emails', () => {
 		expect(
 			flagEmail({ ...email, worldName: 'Holt', kind: 'Spam', note: '', reviewLink: 'x' }).text,
 		).not.toContain('Note:');
+	});
+
+	describe('to support', () => {
+		const feedback = {
+			to: 'support@example.com',
+			kind: 'feedback',
+			message: 'Rivers <b>vanish</b>\nwhen I zoom out',
+			username: 'ada',
+			replyTo: 'ada@example.com',
+			route: '/(site)/gallery',
+			browser: 'Firefox',
+			origin: 'https://mapkiln.com',
+		} as const;
+		const issueIn = (text: string) =>
+			new URL(/https:\/\/github\.com\S+/.exec(text)?.[0] ?? '').searchParams;
+
+		it('say who wrote and from where, and are replied to at their address', () => {
+			const email = supportEmail(feedback);
+			expect(email.subject).toBe('Feedback from @ada');
+			expect(email.replyTo).toBe('ada@example.com');
+			expect(email.text).toContain('From: @ada (https://mapkiln.com/u/ada)');
+			expect(email.text).toContain('Page: /(site)/gallery');
+			expect(email.html).toContain('Rivers &#60;b&#62;vanish&#60;/b&#62;<br>when I zoom out');
+		});
+
+		it('open an issue with the feedback and its label, naming no one', () => {
+			const issue = issueIn(supportEmail(feedback).text);
+			expect(issue.get('labels')).toBe('feedback');
+			expect(issue.get('body')).toBe(feedback.message);
+			expect(issue.toString()).not.toContain('ada');
+		});
+
+		it.each(['海', '🌋', '\ud800'])(
+			'keep an issue’s address short enough for GitHub, of a long message in %j',
+			(character) => {
+				const message = character.repeat(2_000);
+				const email = supportEmail({ ...feedback, message });
+				expect(issueIn(email.text).toString().length).toBeLessThanOrEqual(6_000);
+				expect(email.text).toContain(message);
+			},
+		);
+
+		it('offer no issue for a message, and say where someone signed out gave no address', () => {
+			expect(supportEmail({ ...feedback, kind: 'contact' }).text).not.toContain('github.com');
+			const unnamed = supportEmail({ ...feedback, username: undefined, replyTo: undefined });
+			expect(unnamed.subject).toBe('Feedback');
+			expect(unnamed.text).toContain('Email: none given');
+		});
 	});
 
 	it('come from no-reply at the site’s domain', () => {

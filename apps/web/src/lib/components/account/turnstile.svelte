@@ -1,15 +1,24 @@
 <!--
-	Cloudflare Turnstile, the check against bots at sign-up (PLAN D95). It shows itself only when
+	Cloudflare Turnstile, the check against bots at sign-up and on a message to support from someone
+	signed out (PLAN D93, D95). It shows itself only when
 	Cloudflare judges a person needs to act, and hands each token it earns to `tokens`.
 -->
 <script lang="ts">
 	import { onMount } from 'svelte';
 	import type { CaptchaTokens } from '../../account/captcha';
 
-	let { siteKey, tokens }: { siteKey: string; tokens: CaptchaTokens } = $props();
+	let {
+		siteKey,
+		tokens,
+		action = 'sign-in',
+	}: {
+		siteKey: string;
+		tokens: CaptchaTokens;
+		/** What the check is for, as Cloudflare's figures name it. */
+		action?: string;
+	} = $props();
 
 	const SCRIPT = 'https://challenges.cloudflare.com/turnstile/v0/api.js?render=explicit';
-	const ACTION = 'sign-in';
 
 	interface Turnstile {
 		render(element: HTMLElement, options: Record<string, unknown>): string;
@@ -44,7 +53,7 @@
 			turnstile = loaded;
 			widget = loaded.render(host, {
 				sitekey: siteKey,
-				action: ACTION,
+				action,
 				appearance: 'interaction-only',
 				theme: 'auto',
 				callback: (token: string) => tokens.give(token),
@@ -55,6 +64,8 @@
 			if (turnstile && widget) turnstile.reset(widget);
 		};
 		return () => {
+			// With no widget left to say when it goes stale, its last token goes with it.
+			tokens.expire();
 			if (turnstile && widget) turnstile.remove(widget);
 		};
 	});

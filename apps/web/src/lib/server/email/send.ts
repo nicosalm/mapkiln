@@ -10,6 +10,7 @@ export async function sendAll(binding: SendEmail, emails: readonly OutgoingEmail
 			subject: email.subject,
 			text: email.text,
 			html: email.html,
+			...(email.replyTo ? { replyTo: email.replyTo } : {}),
 		});
 	}
 }

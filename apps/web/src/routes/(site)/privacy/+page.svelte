@@ -54,11 +54,14 @@
 			</li>
 			<li>the worlds you list in the gallery, the votes you give, and the flags and reports you send, with any note;</li>
 			<li>your plan and Stripe’s references to your subscription (Stripe holds your card and billing details);</li>
-			<li>support requests and copyright complaints, with the contact details in them.</li>
+			<li>
+				the messages and feedback you send to support, and copyright complaints, with the contact details in them (those sent
+				from the site also name your browser, the kind of page you were on and, if you are signed in, your username).
+			</li>
 		</ul>
 		<p>
 			MapKiln’s servers also see your IP address, which is used to prevent abuse such as repeated sign-in attempts. When
-			you sign up, Cloudflare Turnstile reads signals from your browser to check for bots.
+			you sign up, or write to support without signing in, Cloudflare Turnstile reads signals from your browser to check for bots.
 		</p>
 		<p>
 			When something fails, MapKiln sends a report of the error to its own server. The report says what failed and where in

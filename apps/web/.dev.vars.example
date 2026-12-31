@@ -2,8 +2,9 @@
 SUPABASE_URL=http://127.0.0.1:54321
 # The same for every local Supabase.
 SUPABASE_PUBLISHABLE_KEY=sb_publishable_ACJWlzQHlZjBrEguHvfOxg_3BJgxAaH
-# Cloudflare's test key that always passes; pairs with the secret in supabase/config.toml.
+# Cloudflare's test keys, which always pass; the secret is the one in supabase/config.toml.
 TURNSTILE_SITE_KEY=1x00000000000000000000AA
+TURNSTILE_SECRET_KEY=1x0000000000000000000000000000000AA
 # The realtime Worker, `pnpm --filter realtime dev`.
 REALTIME_URL=ws://127.0.0.1:8787
 # The admin area (PLAN D43–D45): your local account's id, and the secret key `supabase status` gives.
