@@ -30,11 +30,15 @@
 	let looked = $state.raw<{ picture: string; found: 'map' | 'blank' | 'failed' }>();
 	const found = $derived(looked && looked.picture === preview ? looked.found : undefined);
 
-	/** Notes what the picture on show turned out to be: looked at once loaded, or failed. */
-	function note(failed = false): void {
-		if (!preview) return;
-		const blank = !failed && image !== undefined && isBlankPicture(image);
-		looked = { picture: preview, found: failed ? 'failed' : blank ? 'blank' : 'map' };
+	/** Looks at the picture that has loaded, once it is decoded too: until then Safari draws nothing from it. */
+	async function look(): Promise<void> {
+		const picture = preview;
+		await image?.decode().catch(() => undefined);
+		if (!picture || !image || picture !== preview) return;
+		looked = { picture, found: isBlankPicture(image) ? 'blank' : 'map' };
+	}
+	function fail(): void {
+		if (preview) looked = { picture: preview, found: 'failed' };
 	}
 	const empty = $derived.by(() => {
 		if (!preview || found === 'failed') return NO_PREVIEW;
@@ -52,8 +56,8 @@
 			decoding="async"
 			class={['size-full object-cover', found !== 'map' && 'invisible']}
 			draggable="false"
-			onload={() => note()}
-			onerror={() => note(true)}
+			onload={() => void look()}
+			onerror={fail}
 		/>
 	{/if}
 	{#if empty}

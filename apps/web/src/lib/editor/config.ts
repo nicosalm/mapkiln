@@ -40,8 +40,6 @@ export const LAST_NAMES_MAGNIFICATION = 2.5;
 export const ZOOM_STEP = 1.5;
 /** Pinch and wheel deltas are converted to zoom factors with this sensitivity. */
 export const WHEEL_ZOOM_SENSITIVITY = 0.004;
-/** Wheel deltas at least this large with no horizontal part come from a mouse wheel, not a trackpad. */
-export const MOUSE_WHEEL_MIN_DELTA = 50;
 
 export const BRUSH_MIN_PX = 4;
 export const BRUSH_MAX_PX = 160;

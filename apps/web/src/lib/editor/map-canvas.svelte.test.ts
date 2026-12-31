@@ -10,6 +10,7 @@ import CanvasPart from '../testing/canvas-part.svelte';
 import EditorPart from '../testing/editor-part.svelte';
 import EmbeddedCanvasPart from '../testing/embedded-canvas-part.svelte';
 import { labelAnchor, labelOf, onGlyph } from '../testing/labels';
+import { BRISK_PX, swipe } from '../testing/swipe';
 import { immediateEngine, testWorld } from '../testing/test-world';
 import { shownScheme } from '../theme/scheme';
 import { previewColors } from '../worlds/preview';
@@ -17,7 +18,7 @@ import { KEY_POINTER_LEAP_PX, KEY_POINTER_STEP_PX } from './config';
 import { Editor } from './editor.svelte';
 import type { Engine } from './engine-client';
 import MapCanvas from './map-canvas.svelte';
-import { type Point, screenToWorld, worldToScreen } from './view';
+import { centeredView, type Point, screenToWorld, worldToScreen } from './view';
 
 const LAND = { layer: 'surface', value: 'land' } as const;
 const FOREST = { layer: 'cover', value: 'forest' } as const;
@@ -110,17 +111,78 @@ describe('map canvas, before the map is drawn', () => {
 	});
 });
 
-describe('map canvas, set in a page', () => {
-	const wheel = (init: WheelEventInit) => {
-		const event = new WheelEvent('wheel', {
-			deltaY: 100,
-			bubbles: true,
-			cancelable: true,
-			...init,
-		});
-		(canvas().element() as HTMLElement).dispatchEvent(event);
-		return event;
+/** What TypeScript knows of a wheel event, and what browsers send besides. */
+type WheelInit = WheelEventInit & { wheelDeltaY?: number; momentum?: boolean };
+
+function wheel(init: WheelInit): WheelEvent {
+	const sent: WheelInit = { deltaY: 100, bubbles: true, cancelable: true, ...init };
+	const event = new WheelEvent('wheel', sent);
+	(canvas().element() as HTMLElement).dispatchEvent(event);
+	return event;
+}
+
+describe('map canvas, on an editor that is kept', () => {
+	const visibility = () => {
+		const drawn = (canvas().element() as HTMLElement).querySelector('canvas');
+		return drawn && getComputedStyle(drawn).visibility;
 	};
+
+	// Regression: the landing page keeps its editor. On a second visit its canvas waited for typefaces
+	// the editor had read on the first, and the page said "Opening the editor" for good.
+	it('shows the map again on a second visit', async () => {
+		const editor = new Editor(testWorld(), immediateEngine);
+		const first = await render(EditorPart, { component: CanvasPart, editor });
+		await expect.poll(visibility).toBe('visible');
+		await first.unmount();
+		render(EditorPart, { component: CanvasPart, editor });
+		await expect.poll(visibility).toBe('visible');
+	});
+});
+
+describe('map canvas, under the wheel', () => {
+	const NEAR = 4;
+	/** A world seen from near, with room to come closer and to go farther away. */
+	const seenNear = async () => {
+		const editor = new Editor(testWorld(), immediateEngine);
+		render(EditorPart, { component: CanvasPart, editor });
+		await expect.poll(() => editor.viewport.widthPx).toBeGreaterThan(1);
+		editor.view = { ...centeredView(editor.bounds), magnification: NEAR };
+		return editor;
+	};
+
+	// Regression: an event that went straight up or down by 50 pixels or more was taken for a mouse's
+	// wheel, so the map leapt closer or away in the middle of a brisk swipe on a trackpad.
+	it.each([
+		['up', 1],
+		['down', -1],
+	] as const)('pans to the end of a brisk swipe %s, and never zooms', async (_, direction) => {
+		const editor = await seenNear();
+		const before = editor.view;
+		for (const { deltaX, deltaY, coasting } of swipe({ fingersPx: BRISK_PX, direction }))
+			wheel({ deltaX, deltaY, wheelDeltaY: -3 * deltaY, momentum: coasting });
+		expect(editor.view.magnification).toBe(NEAR);
+		expect(Math.sign(editor.view.centerY - before.centerY)).toBe(direction);
+	});
+
+	// Regression: Chrome and Safari give a mouse's wheel on a Mac fractions of a pixel, which panned.
+	it('zooms at a notch of a mouse’s wheel on a Mac', async () => {
+		const platform = vi.spyOn(navigator, 'platform', 'get').mockReturnValue('MacIntel');
+		onTestFinished(() => platform.mockRestore());
+		const editor = await seenNear();
+		wheel({ deltaY: -4.000244140625, wheelDeltaY: 120 });
+		expect(editor.view.magnification).toBeGreaterThan(NEAR);
+	});
+
+	// Regression: a swipe's last events say that Command is held once it is, as for an undo.
+	it('goes on panning when Command is pressed while the map coasts', async () => {
+		const editor = await seenNear();
+		for (const { deltaX, deltaY, coasting } of swipe({ fingersPx: BRISK_PX }))
+			wheel({ deltaX, deltaY, wheelDeltaY: -3 * deltaY, momentum: coasting, metaKey: coasting });
+		expect(editor.view.magnification).toBe(NEAR);
+	});
+});
+
+describe('map canvas, set in a page', () => {
 	const embeddedIn = async (stage: Editor['stage'], embedded = true) => {
 		const editor = new Editor(testWorld(), immediateEngine);
 		editor.stage = stage;
@@ -137,6 +199,14 @@ describe('map canvas, set in a page', () => {
 		expect(editor.view).toEqual(before);
 		expect(wheel({ ctrlKey: true, deltaY: -100 }).defaultPrevented).toBe(true);
 		expect(editor.view.magnification).toBeGreaterThan(before.magnification);
+	});
+
+	it('leaves the page to coast on when Command is pressed as it scrolls', async () => {
+		const editor = await embeddedIn('terrain');
+		const before = editor.view;
+		for (const { deltaY, coasting } of swipe({ fingersPx: BRISK_PX }))
+			expect(wheel({ deltaY, momentum: coasting, metaKey: coasting }).defaultPrevented).toBe(false);
+		expect(editor.view).toEqual(before);
 	});
 
 	it('offers no grips to resize the world, where the editor’s own canvas does', async () => {

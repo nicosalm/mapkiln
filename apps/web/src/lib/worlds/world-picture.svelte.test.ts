@@ -1,7 +1,7 @@
 // The app's own styles: axe judges the words as they are drawn.
 import '../../routes/layout.css';
 import axe from 'axe-core';
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, onTestFinished, vi } from 'vitest';
 import { page } from 'vitest/browser';
 import { render } from 'vitest-browser-svelte';
 import { DARK_CLASS, frame } from '../components/landing/test-frame';
@@ -33,6 +33,44 @@ describe('a world’s picture on its card', () => {
 		await shown(seaPicture());
 		await expect.poll(words).toBe('Blank world');
 		expect(picture()).toBeNull();
+	});
+
+	// Regression: Safari draws nothing from a picture it has loaded and not yet decoded, and every
+	// world in the gallery was called blank there.
+	it('shows a picture nothing can be read from, and never calls its world blank', async () => {
+		const drawn = vi
+			.spyOn(OffscreenCanvasRenderingContext2D.prototype, 'drawImage')
+			.mockImplementation(() => undefined);
+		onTestFinished(() => drawn.mockRestore());
+		await shown(mapPicture());
+		await expect.poll(() => picture()?.classList.contains('invisible')).toBe(false);
+		expect(drawn).toHaveBeenCalled();
+		expect(words()).toBeUndefined();
+	});
+
+	it('looks at a picture only once it is decoded', async () => {
+		const order: string[] = [];
+		const decode = HTMLImageElement.prototype.decode;
+		const decoded = vi
+			.spyOn(HTMLImageElement.prototype, 'decode')
+			.mockImplementation(async function (this: HTMLImageElement) {
+				await decode.call(this);
+				order.push('decoded');
+			});
+		const draw = OffscreenCanvasRenderingContext2D.prototype.drawImage;
+		const drawn = vi
+			.spyOn(OffscreenCanvasRenderingContext2D.prototype, 'drawImage')
+			.mockImplementation(function (this: OffscreenCanvasRenderingContext2D, ...given: unknown[]) {
+				order.push('read');
+				return (draw as (...all: unknown[]) => void).apply(this, given);
+			});
+		onTestFinished(() => {
+			decoded.mockRestore();
+			drawn.mockRestore();
+		});
+		await shown(mapPicture());
+		await expect.poll(() => picture()?.classList.contains('invisible')).toBe(false);
+		expect(order).toEqual(['decoded', 'read']);
 	});
 
 	it('says there is no preview where the world has none, or where it does not load', async () => {
